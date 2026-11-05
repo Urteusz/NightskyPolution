@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e7aa18b9ede5405681a72cc672622af3, type: 3}
+  m_Name: InitialScenario
+  m_EditorClassIdentifier: 
+  cities:
+  - id: city-01
+    displayName: Miasto
+    positionKm: {x: 0, y: 0}
+    emission: 1
+    population: 100000
+  zones:
+  - id: zone-01
+    displayName: Strefa 1
+    positionKm: {x: 12, y: 5}
+    emission: 1
+    illuminatedAreaKm2: 1
+  - id: zone-02
+    displayName: Strefa 2
+    positionKm: {x: -20, y: 15}
+    emission: 1
+    illuminatedAreaKm2: 0.5
+  - id: zone-03
+    displayName: Strefa 3
+    positionKm: {x: 30, y: -10}
+    emission: 1
+    illuminatedAreaKm2: 2
