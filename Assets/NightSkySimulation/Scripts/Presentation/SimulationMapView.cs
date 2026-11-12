@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 using NightSkySimulation.Model;
+using NightSkySimulation.Simulation;
 using NightSkySimulation.Validation;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -15,6 +17,25 @@ namespace NightSkySimulation.Presentation
         [SerializeField] private SimulationScenario scenario;
         [SerializeField] private Camera mapCamera;
         [SerializeField] private Material unlitMaterial;
+        [SerializeField, Range(0f, 10f), Tooltip("Mnożnik γ do analizy wrażliwości (1 = wartości ze źródeł; typ strefy ustawia się w scenariuszu)")]
+        private float gammaScale = 1f;
+
+        public GlowGrid Glow { get; private set; }
+
+        // Runtime copies of the scenario sources; dragging changes these, never the asset.
+        private readonly List<CityData> cities = new List<CityData>();
+        private readonly List<IndustrialZoneData> zones = new List<IndustrialZoneData>();
+        private readonly Color32[] glowPixels = new Color32[GlowGrid.Size * GlowGrid.Size];
+        private Texture2D glowTexture;
+        private float logAt = -1f;
+        // Display-only colour scale for R (log10), not a model constant.
+        private const float GlowScaleMinR = 0.01f;
+        private const float GlowScaleMaxR = 10f;
+        private static readonly Color32[] GlowStops =
+        {
+            new Color32(255, 255, 255, 255), new Color32(255, 241, 168, 255), new Color32(250, 188, 88, 255),
+            new Color32(226, 96, 58, 255), new Color32(128, 30, 82, 255)
+        };
 
         private readonly List<Object> ownedResources = new List<Object>();
         private readonly List<MapLabel> labels = new List<MapLabel>();
@@ -59,6 +80,11 @@ namespace NightSkySimulation.Presentation
             public float HitRadius;
             public bool Diamond;
             public RectTransform Leader;
+            public Text Content;
+            public bool IsCity;
+            public int SourceIndex = -1;
+            public Transform Marker;
+            public Vector2 BuiltAtKm;
         }
 
         private void OnEnable()
@@ -86,6 +112,8 @@ namespace NightSkySimulation.Presentation
                 return;
             }
 
+            CopySources();
+
             generatedRoot = new GameObject("Generated map");
             // Presentation uses absolute model coordinates, independent of the host transform.
             generatedRoot.transform.SetParent(transform, false);
@@ -104,8 +132,165 @@ namespace NightSkySimulation.Presentation
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             BuildCanvas();
             BuildMap();
+            RecomputeGlow();
+            LogGlow();
             Canvas.ForceUpdateCanvases();
             UpdateLayout();
+        }
+
+        private void RecomputeGlow()
+        {
+            var p = GlowModelParameters.Default.WithGammaScale(gammaScale);
+            Glow = GlowGrid.Compute(cities, zones, p);
+            float minLog = Mathf.Log10(GlowScaleMinR);
+            float span = Mathf.Log10(GlowScaleMaxR) - minLog;
+            for (int k = 0; k < glowPixels.Length; k++)
+            {
+                float r = Glow.Rm[k] + Glow.Rs[k];
+                glowPixels[k] = GlowColor(r <= GlowScaleMinR ? 0f : (Mathf.Log10(r) - minLog) / span);
+            }
+            // Texture row j / column i matches the grid index j * Size + i (model y up, x right).
+            glowTexture.SetPixels32(glowPixels);
+            glowTexture.Apply(false);
+            foreach (var label in labels)
+                if (label.SourceIndex >= 0)
+                    label.Content.text = SourceLabelText(label, p);
+        }
+
+        private static Color32 GlowColor(float t)
+        {
+            float x = Mathf.Clamp01(t) * (GlowStops.Length - 1);
+            int k = Mathf.Min((int)x, GlowStops.Length - 2);
+            return Color32.Lerp(GlowStops[k], GlowStops[k + 1], x - k);
+        }
+
+        private SourceData Source(MapLabel label) =>
+            label.IsCity ? (SourceData)cities[label.SourceIndex] : zones[label.SourceIndex];
+
+        private string SourceLabelText(MapLabel label, in GlowModelParameters p)
+        {
+            var source = Source(label);
+            string size = label.IsCity
+                ? ((CityData)source).Population.ToString("N0", Polish) + " osób"
+                : ((IndustrialZoneData)source).IlluminatedAreaKm2.ToString("0.##", Polish) + " km²";
+            var text = new StringBuilder(source.DisplayName).Append('\n').Append(size)
+                .Append("  |  Emisja: ").Append(source.Emission.ToString("0.##", Polish))
+                .Append("\nx: ").Append(source.PositionKm.x.ToString("0.##", Polish))
+                .Append(" km, y: ").Append(source.PositionKm.y.ToString("0.##", Polish)).Append(" km");
+            if (!label.IsCity)
+            {
+                var lighting = ((IndustrialZoneData)source).LightingType;
+                text.Append("\nTyp: ").Append(LightingTypeName(lighting)).Append(" (γ = ")
+                    .Append(GlowModelParameters.BaseGamma(lighting).ToString("0.###", Polish)).Append(')');
+            }
+            var s = GlowModel.Evaluate(cities, zones, source.PositionKm, p);
+            text.Append("\nR = ").Append(s.R.ToString("0.###", Polish))
+                .Append("  |  μ = ").Append(s.Mu.ToString("0.00", Polish)).Append(" mag/arcsec²");
+            return text.ToString();
+        }
+
+        private void Update()
+        {
+            if (generatedRoot == null || Glow == null) return;
+            if (!Mathf.Approximately(gammaScale, Glow.Parameters.GammaScale))
+                RecomputeGlow();
+            // Log once the values settle, not on every slider step.
+            if (logAt >= 0f && Time.unscaledTime >= logAt)
+            {
+                logAt = -1f;
+                LogGlow();
+            }
+        }
+
+        private void CopySources()
+        {
+            cities.Clear();
+            zones.Clear();
+            foreach (var c in scenario.Cities)
+                cities.Add(new CityData(c.Id, c.DisplayName, c.PositionKm, c.Emission, c.Population));
+            foreach (var z in scenario.Zones)
+                zones.Add(new IndustrialZoneData(z.Id, z.DisplayName, z.PositionKm, z.Emission, z.IlluminatedAreaKm2, z.LightingType));
+        }
+
+        /// <summary>Sources of the current Play Mode run; the Inspector sliders edit these, never the scenario asset.</summary>
+        public IReadOnlyList<CityData> LiveCities => cities;
+        public IReadOnlyList<IndustrialZoneData> LiveZones => zones;
+
+        public GlowSample SampleAt(Vector2 positionKm) =>
+            GlowModel.Evaluate(cities, zones, positionKm, Glow.Parameters);
+
+        public void SetCity(int index, Vector2 positionKm, float emission)
+        {
+            var c = cities[index];
+            cities[index] = new CityData(c.Id, c.DisplayName, ClampToMap(positionKm), Mathf.Clamp01(emission), c.Population);
+            ApplySourceChanges();
+        }
+
+        public void SetZone(int index, Vector2 positionKm, float emission)
+        {
+            var z = zones[index];
+            zones[index] = new IndustrialZoneData(z.Id, z.DisplayName, ClampToMap(positionKm), Mathf.Clamp01(emission),
+                z.IlluminatedAreaKm2, z.LightingType);
+            ApplySourceChanges();
+        }
+
+        private static Vector2 ClampToMap(Vector2 p) => new Vector2(
+            Mathf.Clamp(p.x, SimulationScenario.MinCoordinateKm, SimulationScenario.MaxCoordinateKm),
+            Mathf.Clamp(p.y, SimulationScenario.MinCoordinateKm, SimulationScenario.MaxCoordinateKm));
+
+        private void ApplySourceChanges()
+        {
+            if (generatedRoot == null) return;
+            foreach (var label in labels)
+            {
+                if (label.SourceIndex < 0) continue;
+                Vector2 positionKm = Source(label).PositionKm;
+                // Marker vertices are built in absolute coordinates, so the transform holds only the displacement.
+                label.Marker.position = MapCoordinates.ToWorld(positionKm) - MapCoordinates.ToWorld(label.BuiltAtKm);
+                label.WorldPosition = MapCoordinates.ToWorld(positionKm, height: 0.15f);
+            }
+            RecomputeGlow();
+            logAt = Time.unscaledTime + 0.5f;
+        }
+
+        private void LogGlow()
+        {
+            var log = new StringBuilder("Poświata (mnożnik γ = " + gammaScale.ToString("0.##", Polish) + "):");
+            var parameters = Glow.Parameters;
+            foreach (var city in cities)
+                AppendSample(log, city, parameters);
+            foreach (var zone in zones)
+                AppendSample(log, zone, parameters);
+
+            int best = 0;
+            for (int k = 1; k < Glow.Rm.Count; k++)
+                if (Glow.Rm[k] + Glow.Rs[k] > Glow.Rm[best] + Glow.Rs[best]) best = k;
+            Vector2 at = GlowGrid.PointKm(best % GlowGrid.Size, best / GlowGrid.Size);
+            log.Append("\nMaksimum na siatce: R = ").Append((Glow.Rm[best] + Glow.Rs[best]).ToString("0.###", Polish))
+                .Append(" w (").Append(at.x.ToString("0", Polish)).Append(", ").Append(at.y.ToString("0", Polish)).Append(") km");
+            Debug.Log(log.ToString(), this);
+        }
+
+        private void AppendSample(StringBuilder log, SourceData source, in GlowModelParameters parameters)
+        {
+            var s = GlowModel.Evaluate(cities, zones, source.PositionKm, parameters);
+            log.Append('\n').Append(source.DisplayName)
+                .Append(": Rm = ").Append(s.Rm.ToString("0.###", Polish))
+                .Append(", Rs = ").Append(s.Rs.ToString("0.###", Polish))
+                .Append(", R = ").Append(s.R.ToString("0.###", Polish))
+                .Append(", μ = ").Append(s.Mu.ToString("0.00", Polish)).Append(" mag/arcsec²")
+                .Append(", udział stref = ").Append(s.ZoneSharePercent.ToString("0.#", Polish)).Append('%');
+        }
+
+        private static string LightingTypeName(ZoneLightingType type)
+        {
+            switch (type)
+            {
+                case ZoneLightingType.IndustrialAverage: return "Przemysł przeciętny";
+                case ZoneLightingType.AirfieldLike: return "Węzeł całonocny (jak lotnisko)";
+                case ZoneLightingType.Conventional: return "Umowny (Sprawozdanie 2)";
+                default: return type.ToString();
+            }
         }
 
         private Material MakeMaterial(Color color)
@@ -129,6 +314,19 @@ namespace NightSkySimulation.Presentation
             AddQuad(vertices, triangles, new Vector2(-75f, -75f), new Vector2(75f, 75f), 0f);
             CreateMesh("Map background", vertices, triangles, background);
 
+            // Glow layer: texel centres sit on the grid nodes at -75..75 km.
+            glowTexture = new Texture2D(GlowGrid.Size, GlowGrid.Size, TextureFormat.RGBA32, false)
+                { name = "Glow", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            ownedResources.Add(glowTexture);
+            var glowMaterial = MakeMaterial(Color.white);
+            glowMaterial.mainTexture = glowTexture;
+            if (glowMaterial.HasProperty("_BaseMap")) glowMaterial.SetTexture("_BaseMap", glowTexture);
+            vertices.Clear(); triangles.Clear();
+            AddQuad(vertices, triangles, new Vector2(-75f, -75f), new Vector2(75f, 75f), 0.01f);
+            float u0 = 0.5f / GlowGrid.Size, u1 = 1f - u0;
+            var uv = new List<Vector2> { new Vector2(u0, u0), new Vector2(u0, u1), new Vector2(u1, u1), new Vector2(u1, u0) };
+            CreateMeshObject("Glow", vertices, triangles, glowMaterial, uv);
+
             vertices.Clear(); triangles.Clear();
             gridMesh = CreateMesh("Adaptive grid", vertices, triangles, grid);
             axesMesh = CreateMesh("Axes", vertices, triangles, axes);
@@ -137,13 +335,13 @@ namespace NightSkySimulation.Presentation
             axesMesh.MarkDynamic();
             borderMesh.MarkDynamic();
 
-            foreach (var city in scenario.Cities)
-                BuildMarker(city, true, cityMaterial);
-            foreach (var zone in scenario.Zones)
-                BuildMarker(zone, false, zoneMaterial);
+            for (int i = 0; i < cities.Count; i++)
+                BuildMarker(cities[i], true, i, cityMaterial);
+            for (int i = 0; i < zones.Count; i++)
+                BuildMarker(zones[i], false, i, zoneMaterial);
         }
 
-        private void BuildMarker(SourceData source, bool isCity, Material material)
+        private void BuildMarker(SourceData source, bool isCity, int index, Material material)
         {
             var vertices = new List<Vector3>();
             var triangles = new List<int>();
@@ -157,13 +355,14 @@ namespace NightSkySimulation.Presentation
                 vertices.Add(MapCoordinates.ToWorld(p, height: 0.15f));
                 triangles.Add(0); triangles.Add((i + 1) % segments + 1); triangles.Add(i + 1);
             }
-            CreateMesh(source.DisplayName + " [" + source.Id + "]", vertices, triangles, material);
-            string size = isCity
-                ? ((CityData)source).Population.ToString("N0", Polish) + " osób"
-                : ((IndustrialZoneData)source).IlluminatedAreaKm2.ToString("0.##", Polish) + " km²";
-            AddMapLabel(source.DisplayName + "\n" + size + "  |  Emisja: " + source.Emission.ToString("0.##", Polish)
-                + "\nx: " + source.PositionKm.x.ToString("0.##", Polish) + " km, y: " + source.PositionKm.y.ToString("0.##", Polish) + " km",
-                source.PositionKm, TextColor, new Vector2(0f, 52f), 13, new Vector2(260f, 80f), true, radius, !isCity);
+            var marker = CreateMeshObject(source.DisplayName + " [" + source.Id + "]", vertices, triangles, material);
+            // Text is filled by RecomputeGlow, which also adds R and μ at the source.
+            var label = AddMapLabel("", source.PositionKm, TextColor, new Vector2(0f, isCity ? 62f : 72f), 13,
+                new Vector2(300f, isCity ? 100f : 118f), true, radius, !isCity);
+            label.IsCity = isCity;
+            label.SourceIndex = index;
+            label.Marker = marker.transform;
+            label.BuiltAtKm = source.PositionKm;
         }
 
         private void BuildCanvas()
@@ -193,20 +392,22 @@ namespace NightSkySimulation.Presentation
             headerRect.offsetMin = headerRect.offsetMax = Vector2.zero;
             var title = CreateText("Title", headerRect, "Sztuczna poświata nieba", TextColor, 24);
             title.alignment = TextAnchor.MiddleLeft;
-            StretchText(title.rectTransform, new Vector2(0.03f, 0.63f), new Vector2(0.97f, 0.94f));
+            StretchText(title.rectTransform, new Vector2(0.03f, 0.63f), new Vector2(0.58f, 0.94f));
             title.resizeTextForBestFit = true; title.resizeTextMinSize = 16; title.resizeTextMaxSize = 24;
             var legend = CreateText("Legend", headerRect,
                 "<color=#" + ColorUtility.ToHtmlStringRGB(CityColor) + ">●</color> Miasto     <color=#"
                 + ColorUtility.ToHtmlStringRGB(ZoneColor) + ">◆</color> Strefa przemysłowo-logistyczna",
                 TextColor, 14);
             legend.alignment = TextAnchor.MiddleLeft;
-            StretchText(legend.rectTransform, new Vector2(0.03f, 0.43f), new Vector2(0.97f, 0.62f));
+            StretchText(legend.rectTransform, new Vector2(0.03f, 0.43f), new Vector2(0.58f, 0.62f));
             legend.resizeTextForBestFit = true; legend.resizeTextMinSize = 11; legend.resizeTextMaxSize = 14;
             var help = CreateText("Navigation help", headerRect,
-                "Scroll = zoom\nLPM lub środkowy = przesuwanie\nR = reset", MutedTextColor, 12);
+                "Scroll = zoom   |   LPM lub środkowy = przesuwanie   |   R = reset\nPołożenie i emisję źródeł zmieniasz suwakami w Inspectorze SimulationMapView (scenariusz bez zmian)",
+                MutedTextColor, 12);
             help.alignment = TextAnchor.MiddleLeft;
-            StretchText(help.rectTransform, new Vector2(0.03f, 0.04f), new Vector2(0.97f, 0.43f));
-            help.resizeTextForBestFit = true; help.resizeTextMinSize = 10; help.resizeTextMaxSize = 12;
+            StretchText(help.rectTransform, new Vector2(0.03f, 0.04f), new Vector2(0.58f, 0.43f));
+            help.resizeTextForBestFit = true; help.resizeTextMinSize = 9; help.resizeTextMaxSize = 12;
+            BuildGlowLegend(headerRect);
 
             var divider = CreatePanel("Header divider", headerRect, BorderColor);
             divider.anchorMin = Vector2.zero;
@@ -214,6 +415,41 @@ namespace NightSkySimulation.Presentation
             divider.pivot = new Vector2(0.5f, 0f);
             divider.sizeDelta = new Vector2(0f, 1f);
             divider.anchoredPosition = Vector2.zero;
+        }
+
+        private void BuildGlowLegend(RectTransform header)
+        {
+            const float left = 0.62f, right = 0.95f;
+            var caption = CreateText("Glow legend caption", header,
+                "Poświata R (względem naturalnego tła), skala logarytmiczna", TextColor, 12);
+            caption.alignment = TextAnchor.LowerLeft;
+            StretchText(caption.rectTransform, new Vector2(left, 0.64f), new Vector2(0.98f, 0.84f));
+            caption.resizeTextForBestFit = true; caption.resizeTextMinSize = 9; caption.resizeTextMaxSize = 12;
+
+            var texture = new Texture2D(64, 1, TextureFormat.RGBA32, false)
+                { name = "Glow legend", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            for (int x = 0; x < texture.width; x++)
+                texture.SetPixel(x, 0, GlowColor(x / (texture.width - 1f)));
+            texture.Apply(false);
+            ownedResources.Add(texture);
+            var bar = new GameObject("Glow legend", typeof(RectTransform), typeof(CanvasRenderer), typeof(RawImage));
+            bar.transform.SetParent(header, false);
+            var image = bar.GetComponent<RawImage>();
+            image.texture = texture;
+            image.raycastTarget = false;
+            var outline = bar.AddComponent<Outline>();
+            outline.effectColor = BorderColor;
+            outline.effectDistance = new Vector2(1f, -1f);
+            StretchText((RectTransform)bar.transform, new Vector2(left, 0.48f), new Vector2(right, 0.60f));
+
+            int decades = Mathf.RoundToInt(Mathf.Log10(GlowScaleMaxR / GlowScaleMinR));
+            for (int k = 0; k <= decades; k++)
+            {
+                float x = Mathf.Lerp(left, right, k / (float)decades);
+                string value = (GlowScaleMinR * Mathf.Pow(10f, k)).ToString("0.##", Polish);
+                var tick = CreateText("Glow tick", header, k == decades ? "≥ " + value : value, MutedTextColor, 11);
+                StretchText(tick.rectTransform, new Vector2(x - 0.04f, 0.26f), new Vector2(x + 0.04f, 0.46f));
+            }
         }
 
         private static RectTransform CreatePanel(string label, Transform parent, Color color)
@@ -248,9 +484,10 @@ namespace NightSkySimulation.Presentation
             return text;
         }
 
-        private void AddMapLabel(string text, Vector2 position, Color color, Vector2 offset, int fontSize, Vector2 size,
+        private MapLabel AddMapLabel(string text, Vector2 position, Color color, Vector2 offset, int fontSize, Vector2 size,
             bool hoverOnly = false, float hitRadius = 0f, bool diamond = false)
         {
+            Text content = null;
             RectTransform leader = null;
             if (hoverOnly)
             {
@@ -269,7 +506,7 @@ namespace NightSkySimulation.Presentation
                 var outline = labelRect.gameObject.AddComponent<Outline>();
                 outline.effectColor = BorderColor;
                 outline.effectDistance = new Vector2(1f, -1f);
-                var content = CreateText("Source description", labelRect, text, color, fontSize);
+                content = CreateText("Source description", labelRect, text, color, fontSize);
                 content.alignment = TextAnchor.MiddleLeft;
                 content.verticalOverflow = VerticalWrapMode.Truncate;
                 StretchText(content.rectTransform, Vector2.zero, Vector2.one);
@@ -285,9 +522,12 @@ namespace NightSkySimulation.Presentation
             }
             labelRect.anchorMin = labelRect.anchorMax = new Vector2(0.5f, 0.5f);
             labelRect.sizeDelta = size;
-            labels.Add(new MapLabel { Rect = labelRect,
+            var label = new MapLabel { Rect = labelRect,
                 WorldPosition = MapCoordinates.ToWorld(position, height: hoverOnly ? 0.15f : 0f),
-                Offset = offset, HoverOnly = hoverOnly, HitRadius = hitRadius, Diamond = diamond, Leader = leader });
+                Offset = offset, HoverOnly = hoverOnly, HitRadius = hitRadius, Diamond = diamond, Leader = leader,
+                Content = content };
+            labels.Add(label);
+            return label;
         }
 
         private void LateUpdate()
@@ -474,11 +714,16 @@ namespace NightSkySimulation.Presentation
             return nearest;
         }
 
-        private Mesh CreateMesh(string label, List<Vector3> vertices, List<int> triangles, Material material)
+        private Mesh CreateMesh(string label, List<Vector3> vertices, List<int> triangles, Material material) =>
+            CreateMeshObject(label, vertices, triangles, material).GetComponent<MeshFilter>().sharedMesh;
+
+        private GameObject CreateMeshObject(string label, List<Vector3> vertices, List<int> triangles, Material material,
+            List<Vector2> uv = null)
         {
             var mesh = new Mesh { name = label };
             mesh.SetVertices(vertices);
             mesh.SetTriangles(triangles, 0);
+            if (uv != null) mesh.SetUVs(0, uv);
             if (vertices.Count > 0) mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             ownedResources.Add(mesh);
@@ -489,7 +734,7 @@ namespace NightSkySimulation.Presentation
             renderer.sharedMaterial = material;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
-            return mesh;
+            return go;
         }
 
         private static void AddQuad(List<Vector3> vertices, List<int> indices, Vector2 min, Vector2 max, float height)
@@ -518,6 +763,11 @@ namespace NightSkySimulation.Presentation
 
         private void ClearGenerated()
         {
+            Glow = null;
+            glowTexture = null;
+            cities.Clear();
+            zones.Clear();
+            logAt = -1f;
             if (generatedRoot != null)
             {
                 generatedRoot.SetActive(false);

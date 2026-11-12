@@ -33,7 +33,34 @@ namespace NightSkySimulation.Editor
                 Selection.activeObject = view.Scenario;
             using (new EditorGUI.DisabledScope(!Application.isPlaying))
                 if (GUILayout.Button("Odśwież mapę")) view.Rebuild();
-            EditorGUILayout.HelpBox("Mapa powstaje po wejściu w Play Mode. W Scene View włącz Gizmos, aby zobaczyć podgląd źródeł. Zmiany zasobu scenariusza w Play Mode również mogą zostać zapisane.", MessageType.Info);
+            EditorGUILayout.HelpBox("Mapa powstaje po wejściu w Play Mode. W Scene View włącz Gizmos, aby zobaczyć podgląd źródeł.", MessageType.Info);
+            if (view.Glow == null) return;
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Źródła (tylko to uruchomienie)", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox("Suwaki zmieniają źródła na mapie, scenariusz pozostaje bez zmian. Odśwież mapę wczytuje go ponownie.", MessageType.None);
+            for (int i = 0; i < view.LiveCities.Count; i++)
+                DrawLiveSource(view, view.LiveCities[i], true, i);
+            for (int i = 0; i < view.LiveZones.Count; i++)
+                DrawLiveSource(view, view.LiveZones[i], false, i);
+        }
+
+        private static void DrawLiveSource(SimulationMapView view, SourceData source, bool city, int index)
+        {
+            EditorGUILayout.LabelField((city ? "● " : "◆ ") + source.DisplayName, EditorStyles.miniBoldLabel);
+            EditorGUI.BeginChangeCheck();
+            Vector2 position = EditorGUILayout.Vector2Field("Position Km", source.PositionKm);
+            float f = EditorGUILayout.Slider("Emisja f", source.Emission, 0f, 1f);
+            if (EditorGUI.EndChangeCheck())
+            {
+                if (city) view.SetCity(index, position, f);
+                else view.SetZone(index, position, f);
+                source = city ? (SourceData)view.LiveCities[index] : view.LiveZones[index];
+            }
+            var s = view.SampleAt(source.PositionKm);
+            var pl = System.Globalization.CultureInfo.GetCultureInfo("pl-PL");
+            EditorGUILayout.LabelField(" ", "R = " + s.R.ToString("0.###", pl) + "   μ = " + s.Mu.ToString("0.00", pl)
+                + "   strefy " + s.ZoneSharePercent.ToString("0.#", pl) + "%");
         }
 
         [DrawGizmo(GizmoType.Selected | GizmoType.NonSelected)]
