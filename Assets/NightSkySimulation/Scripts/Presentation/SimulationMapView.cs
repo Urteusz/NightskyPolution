@@ -229,10 +229,11 @@ namespace NightSkySimulation.Presentation
         public GlowSample SampleAt(Vector2 positionKm) =>
             GlowModel.Evaluate(cities, zones, positionKm, Glow.Parameters);
 
-        public void SetCity(int index, Vector2 positionKm, float emission)
+        public void SetCity(int index, Vector2 positionKm, float emission, int population)
         {
             var c = cities[index];
-            cities[index] = new CityData(c.Id, c.DisplayName, ClampToMap(positionKm), Mathf.Clamp01(emission), c.Population);
+            cities[index] = new CityData(c.Id, c.DisplayName, ClampToMap(positionKm), Mathf.Clamp01(emission),
+                Mathf.Clamp(population, CityData.MinPopulation, CityData.MaxPopulation));
             ApplySourceChanges();
         }
 

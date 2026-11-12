@@ -21,7 +21,7 @@ namespace NightSkySimulation.Validation
                 var city = scenario.Cities[i];
                 string label = $"Miasto {i + 1}";
                 ValidateSource(city, label, ids, errors);
-                if (city != null && (city.Population < 5000 || city.Population > 200000))
+                if (city != null && (city.Population < CityData.MinPopulation || city.Population > CityData.MaxPopulation))
                     errors.Add($"{label}: populacja musi mieścić się w zakresie 5 000-200 000 osób.");
             }
             for (int i = 0; i < scenario.Zones.Count; i++)

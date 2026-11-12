@@ -51,9 +51,12 @@ namespace NightSkySimulation.Editor
             EditorGUI.BeginChangeCheck();
             Vector2 position = EditorGUILayout.Vector2Field("Position Km", source.PositionKm);
             float f = EditorGUILayout.Slider("Emisja f", source.Emission, 0f, 1f);
+            int population = city
+                ? EditorGUILayout.IntSlider("Populacja", ((CityData)source).Population, CityData.MinPopulation, CityData.MaxPopulation)
+                : 0;
             if (EditorGUI.EndChangeCheck())
             {
-                if (city) view.SetCity(index, position, f);
+                if (city) view.SetCity(index, position, f, population);
                 else view.SetZone(index, position, f);
                 source = city ? (SourceData)view.LiveCities[index] : view.LiveZones[index];
             }

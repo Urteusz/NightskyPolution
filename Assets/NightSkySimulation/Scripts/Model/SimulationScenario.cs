@@ -32,8 +32,11 @@ namespace NightSkySimulation.Model
     [Serializable]
     public sealed class CityData : SourceData
     {
+        public const int MinPopulation = 5000;
+        public const int MaxPopulation = 200000;
+
         [Tooltip("Population used as a scenario parameter, not measured light output.")]
-        [SerializeField] private int population = 100000;
+        [Range(MinPopulation, MaxPopulation)] [SerializeField] private int population = 100000;
         public int Population => population;
 
         public CityData() { }
