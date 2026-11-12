@@ -17,6 +17,16 @@ namespace NightSkySimulation.Model
         public string DisplayName => displayName;
         public Vector2 PositionKm => positionKm;
         public float Emission => emission;
+
+        protected SourceData() { }
+
+        protected SourceData(string id, string displayName, Vector2 positionKm, float emission)
+        {
+            this.id = id;
+            this.displayName = displayName;
+            this.positionKm = positionKm;
+            this.emission = emission;
+        }
     }
 
     [Serializable]
@@ -25,6 +35,14 @@ namespace NightSkySimulation.Model
         [Tooltip("Population used as a scenario parameter, not measured light output.")]
         [SerializeField] private int population = 100000;
         public int Population => population;
+
+        public CityData() { }
+
+        public CityData(string id, string displayName, Vector2 positionKm, float emission, int population)
+            : base(id, displayName, positionKm, emission)
+        {
+            this.population = population;
+        }
     }
 
     [Serializable]
@@ -32,7 +50,21 @@ namespace NightSkySimulation.Model
     {
         [Tooltip("Illuminated yards, parking and roads in square kilometres, not building area.")]
         [SerializeField] private float illuminatedAreaKm2 = 1f;
+        [InspectorName("Typ oświetlenia")]
+        [Tooltip("Typ określa bazowy współczynnik gamma emisji strefy.")]
+        [SerializeField] private ZoneLightingType lightingType = ZoneLightingType.IndustrialAverage;
         public float IlluminatedAreaKm2 => illuminatedAreaKm2;
+        public ZoneLightingType LightingType => lightingType;
+
+        public IndustrialZoneData() { }
+
+        public IndustrialZoneData(string id, string displayName, Vector2 positionKm, float emission,
+            float illuminatedAreaKm2, ZoneLightingType lightingType = ZoneLightingType.IndustrialAverage)
+            : base(id, displayName, positionKm, emission)
+        {
+            this.illuminatedAreaKm2 = illuminatedAreaKm2;
+            this.lightingType = lightingType;
+        }
     }
 
     [CreateAssetMenu(menuName = "Night Sky/Simulation Scenario", fileName = "Scenario")]

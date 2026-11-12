@@ -1,0 +1,6 @@
+{
+    "name": "NightSkySimulation.Editor",
+    "rootNamespace": "NightSkySimulation.Editor",
+    "references": ["NightSkySimulation"],
+    "includePlatforms": ["Editor"]
+}

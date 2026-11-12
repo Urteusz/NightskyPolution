@@ -1,0 +1,5 @@
+{
+    "name": "NightSkySimulation",
+    "rootNamespace": "NightSkySimulation",
+    "references": ["Unity.InputSystem", "UnityEngine.UI"]
+}
