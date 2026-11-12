@@ -22,9 +22,32 @@ namespace NightSkySimulation.Presentation
         private RectTransform canvasRect;
         private Font font;
         private MapNavigation navigation;
+        private Mesh gridMesh;
+        private Mesh axesMesh;
+        private Mesh borderMesh;
+        private readonly List<Vector3> gridVertices = new List<Vector3>();
+        private readonly List<int> gridTriangles = new List<int>();
+        private readonly List<Text> rulerLabels = new List<Text>();
+        private RectTransform rulers;
+        private RectTransform bottomRuler;
+        private RectTransform leftRuler;
+        private Text xAxisTitle;
+        private Text yAxisTitle;
+        private Rect lastGridViewport;
+        private Vector3 lastGridPosition;
+        private float lastGridSize = -1f;
+        private Vector2 lastCanvasSize;
+        private float lastCanvasScale;
+        private Rect mapContentBounds;
+        private const float RulerWidth = 48f;
+        private const float RulerHeight = 28f;
         private static readonly CultureInfo Polish = CultureInfo.GetCultureInfo("pl-PL");
-        private static readonly Color CityColor = new Color(0.36f, 0.82f, 1f);
-        private static readonly Color ZoneColor = new Color(1f, 0.69f, 0.3f);
+        private static readonly Color CityColor = new Color32(59, 99, 139, 255);
+        private static readonly Color ZoneColor = new Color32(151, 110, 65, 255);
+        private static readonly Color TextColor = new Color32(39, 47, 57, 255);
+        private static readonly Color MutedTextColor = new Color32(93, 103, 114, 255);
+        private static readonly Color BorderColor = new Color32(206, 212, 219, 255);
+        private static readonly Color WorkspaceColor = new Color32(245, 246, 248, 255);
         public SimulationScenario Scenario => scenario;
 
         private sealed class MapLabel
@@ -72,7 +95,7 @@ namespace NightSkySimulation.Presentation
             mapCamera.orthographic = true;
             mapCamera.transform.SetPositionAndRotation(new Vector3(0f, 200f, 0f), Quaternion.Euler(90f, 0f, 0f));
             mapCamera.clearFlags = CameraClearFlags.SolidColor;
-            mapCamera.backgroundColor = new Color(0.025f, 0.04f, 0.065f);
+            mapCamera.backgroundColor = WorkspaceColor;
             mapCamera.rect = new Rect(0f, 0f, 1f, 0.82f);
             mapCamera.nearClipPlane = 0.1f;
             mapCamera.farClipPlane = 400f;
@@ -95,10 +118,10 @@ namespace NightSkySimulation.Presentation
 
         private void BuildMap()
         {
-            var background = MakeMaterial(new Color(0.055f, 0.085f, 0.12f));
-            var grid = MakeMaterial(new Color(0.12f, 0.18f, 0.23f));
-            var axes = MakeMaterial(new Color(0.26f, 0.4f, 0.49f));
-            var border = MakeMaterial(new Color(0.43f, 0.57f, 0.65f));
+            var background = MakeMaterial(Color.white);
+            var grid = MakeMaterial(new Color32(228, 232, 237, 255));
+            var axes = MakeMaterial(new Color32(164, 174, 185, 255));
+            var border = MakeMaterial(BorderColor);
             var cityMaterial = MakeMaterial(CityColor);
             var zoneMaterial = MakeMaterial(ZoneColor);
             var vertices = new List<Vector3>();
@@ -107,38 +130,17 @@ namespace NightSkySimulation.Presentation
             CreateMesh("Map background", vertices, triangles, background);
 
             vertices.Clear(); triangles.Clear();
-            for (int value = -70; value <= 70; value += 10)
-            {
-                if (value == 0) continue;
-                AddLine(vertices, triangles, new Vector2(value, -75f), new Vector2(value, 75f), 0.12f, 0.02f);
-                AddLine(vertices, triangles, new Vector2(-75f, value), new Vector2(75f, value), 0.12f, 0.02f);
-            }
-            CreateMesh("Grid (10 km)", vertices, triangles, grid);
-
-            vertices.Clear(); triangles.Clear();
-            AddLine(vertices, triangles, new Vector2(-75f, 0f), new Vector2(75f, 0f), 0.25f, 0.04f);
-            AddLine(vertices, triangles, new Vector2(0f, -75f), new Vector2(0f, 75f), 0.25f, 0.04f);
-            CreateMesh("Axes", vertices, triangles, axes);
-
-            vertices.Clear(); triangles.Clear();
-            var corners = new[] { new Vector2(-75f, -75f), new Vector2(75f, -75f), new Vector2(75f, 75f), new Vector2(-75f, 75f) };
-            for (int i = 0; i < corners.Length; i++)
-                AddLine(vertices, triangles, corners[i], corners[(i + 1) % 4], 0.35f, 0.06f);
-            CreateMesh("Map boundary", vertices, triangles, border);
+            gridMesh = CreateMesh("Adaptive grid", vertices, triangles, grid);
+            axesMesh = CreateMesh("Axes", vertices, triangles, axes);
+            borderMesh = CreateMesh("Map boundary", vertices, triangles, border);
+            gridMesh.MarkDynamic();
+            axesMesh.MarkDynamic();
+            borderMesh.MarkDynamic();
 
             foreach (var city in scenario.Cities)
                 BuildMarker(city, true, cityMaterial);
             foreach (var zone in scenario.Zones)
                 BuildMarker(zone, false, zoneMaterial);
-
-            foreach (int tick in new[] { -75, -50, -25, 0, 25, 50, 75 })
-            {
-                AddMapLabel(tick.ToString(Polish), new Vector2(tick, -79f), Color.gray, Vector2.zero, 11, new Vector2(40f, 20f));
-                AddMapLabel(tick.ToString(Polish), new Vector2(-80f, tick), Color.gray, Vector2.zero, 11, new Vector2(40f, 20f));
-            }
-            AddMapLabel("x [km]", new Vector2(86f, -79f), Color.white, Vector2.zero, 12, new Vector2(55f, 20f));
-            AddMapLabel("y [km]", new Vector2(-80f, 83f), Color.white, Vector2.zero, 12, new Vector2(55f, 20f));
-            AddMapLabel("(0, 0)", Vector2.zero, new Color(0.65f, 0.72f, 0.78f), new Vector2(0f, -18f), 11, new Vector2(60f, 20f));
         }
 
         private void BuildMarker(SourceData source, bool isCity, Material material)
@@ -159,8 +161,9 @@ namespace NightSkySimulation.Presentation
             string size = isCity
                 ? ((CityData)source).Population.ToString("N0", Polish) + " osób"
                 : ((IndustrialZoneData)source).IlluminatedAreaKm2.ToString("0.##", Polish) + " km²";
-            AddMapLabel(source.DisplayName + "\n" + size + " | f=" + source.Emission.ToString("0.##", Polish),
-                source.PositionKm, isCity ? CityColor : ZoneColor, new Vector2(0f, 30f), 13, new Vector2(190f, 42f), true, radius, !isCity);
+            AddMapLabel(source.DisplayName + "\n" + size + "  |  Emisja: " + source.Emission.ToString("0.##", Polish)
+                + "\nx: " + source.PositionKm.x.ToString("0.##", Polish) + " km, y: " + source.PositionKm.y.ToString("0.##", Polish) + " km",
+                source.PositionKm, TextColor, new Vector2(0f, 52f), 13, new Vector2(260f, 80f), true, radius, !isCity);
         }
 
         private void BuildCanvas()
@@ -176,23 +179,51 @@ namespace NightSkySimulation.Presentation
             scaler.matchWidthOrHeight = 0.5f;
             canvasRect = go.GetComponent<RectTransform>();
 
-            var header = new GameObject("Header", typeof(RectTransform), typeof(Image));
-            header.transform.SetParent(go.transform, false);
-            var headerRect = header.GetComponent<RectTransform>();
+            rulers = new GameObject("Coordinate rulers", typeof(RectTransform)).GetComponent<RectTransform>();
+            rulers.SetParent(canvasRect, false);
+            StretchText(rulers, Vector2.zero, Vector2.one);
+            bottomRuler = CreatePanel("X ruler", rulers, Color.white);
+            leftRuler = CreatePanel("Y ruler", rulers, Color.white);
+            xAxisTitle = CreateText("X unit", rulers, "x [km]", TextColor, 11);
+            yAxisTitle = CreateText("Y unit", rulers, "y [km]", TextColor, 11);
+
+            var headerRect = CreatePanel("Header", go.transform, Color.white);
             headerRect.anchorMin = new Vector2(0f, 0.82f);
             headerRect.anchorMax = Vector2.one;
             headerRect.offsetMin = headerRect.offsetMax = Vector2.zero;
-            header.GetComponent<Image>().color = new Color(0.04f, 0.06f, 0.09f);
-            header.GetComponent<Image>().raycastTarget = false;
-            var title = CreateText("Title", header.transform, "SZTUCZNA POŚWIATA NIEBA", Color.white, 23);
-            StretchText(title.rectTransform, new Vector2(0.03f, 0.52f), new Vector2(0.97f, 0.94f));
-            title.resizeTextForBestFit = true; title.resizeTextMinSize = 12; title.resizeTextMaxSize = 23;
-            var legend = CreateText("Legend", header.transform,
-                "<color=#5CD1FF>● Miasto</color>     <color=#FFB04D>◆ Strefa przemysłowo-logistyczna</color>\n"
-                + "Kółko: zoom | LPM / środkowy: przesuwanie | Home: cała mapa | Najedź na źródło, aby zobaczyć opis\n"
-                + "Mapa 150 × 150 km | siatka co 10 km", new Color(0.72f, 0.79f, 0.85f), 14);
-            StretchText(legend.rectTransform, new Vector2(0.03f, 0.04f), new Vector2(0.97f, 0.53f));
-            legend.resizeTextForBestFit = true; legend.resizeTextMinSize = 9; legend.resizeTextMaxSize = 14;
+            var title = CreateText("Title", headerRect, "Sztuczna poświata nieba", TextColor, 24);
+            title.alignment = TextAnchor.MiddleLeft;
+            StretchText(title.rectTransform, new Vector2(0.03f, 0.63f), new Vector2(0.97f, 0.94f));
+            title.resizeTextForBestFit = true; title.resizeTextMinSize = 16; title.resizeTextMaxSize = 24;
+            var legend = CreateText("Legend", headerRect,
+                "<color=#" + ColorUtility.ToHtmlStringRGB(CityColor) + ">●</color> Miasto     <color=#"
+                + ColorUtility.ToHtmlStringRGB(ZoneColor) + ">◆</color> Strefa przemysłowo-logistyczna",
+                TextColor, 14);
+            legend.alignment = TextAnchor.MiddleLeft;
+            StretchText(legend.rectTransform, new Vector2(0.03f, 0.43f), new Vector2(0.97f, 0.62f));
+            legend.resizeTextForBestFit = true; legend.resizeTextMinSize = 11; legend.resizeTextMaxSize = 14;
+            var help = CreateText("Navigation help", headerRect,
+                "Scroll = zoom\nLPM lub środkowy = przesuwanie\nR = reset", MutedTextColor, 12);
+            help.alignment = TextAnchor.MiddleLeft;
+            StretchText(help.rectTransform, new Vector2(0.03f, 0.04f), new Vector2(0.97f, 0.43f));
+            help.resizeTextForBestFit = true; help.resizeTextMinSize = 10; help.resizeTextMaxSize = 12;
+
+            var divider = CreatePanel("Header divider", headerRect, BorderColor);
+            divider.anchorMin = Vector2.zero;
+            divider.anchorMax = new Vector2(1f, 0f);
+            divider.pivot = new Vector2(0.5f, 0f);
+            divider.sizeDelta = new Vector2(0f, 1f);
+            divider.anchoredPosition = Vector2.zero;
+        }
+
+        private static RectTransform CreatePanel(string label, Transform parent, Color color)
+        {
+            var go = new GameObject(label, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var image = go.GetComponent<Image>();
+            image.color = color;
+            image.raycastTarget = false;
+            return go.GetComponent<RectTransform>();
         }
 
         private static void StretchText(RectTransform rect, Vector2 min, Vector2 max)
@@ -226,15 +257,35 @@ namespace NightSkySimulation.Presentation
                 var go = new GameObject("Label connector", typeof(RectTransform), typeof(Image));
                 go.transform.SetParent(canvasRect, false);
                 var image = go.GetComponent<Image>();
-                image.color = new Color(color.r, color.g, color.b, 0.5f);
+                image.color = BorderColor;
                 image.raycastTarget = false;
                 leader = go.GetComponent<RectTransform>();
                 leader.anchorMin = leader.anchorMax = new Vector2(0.5f, 0.5f);
             }
-            var label = CreateText(text, canvasRect, text, color, fontSize);
-            label.rectTransform.anchorMin = label.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-            label.rectTransform.sizeDelta = size;
-            labels.Add(new MapLabel { Rect = label.rectTransform,
+            RectTransform labelRect;
+            if (hoverOnly)
+            {
+                labelRect = CreatePanel("Source details", canvasRect, Color.white);
+                var outline = labelRect.gameObject.AddComponent<Outline>();
+                outline.effectColor = BorderColor;
+                outline.effectDistance = new Vector2(1f, -1f);
+                var content = CreateText("Source description", labelRect, text, color, fontSize);
+                content.alignment = TextAnchor.MiddleLeft;
+                content.verticalOverflow = VerticalWrapMode.Truncate;
+                StretchText(content.rectTransform, Vector2.zero, Vector2.one);
+                content.rectTransform.offsetMin = new Vector2(12f, 8f);
+                content.rectTransform.offsetMax = new Vector2(-12f, -8f);
+                content.resizeTextForBestFit = true;
+                content.resizeTextMinSize = 10;
+                content.resizeTextMaxSize = fontSize;
+            }
+            else
+            {
+                labelRect = CreateText(text, canvasRect, text, color, fontSize).rectTransform;
+            }
+            labelRect.anchorMin = labelRect.anchorMax = new Vector2(0.5f, 0.5f);
+            labelRect.sizeDelta = size;
+            labels.Add(new MapLabel { Rect = labelRect,
                 WorldPosition = MapCoordinates.ToWorld(position, height: hoverOnly ? 0.15f : 0f),
                 Offset = offset, HoverOnly = hoverOnly, HitRadius = hitRadius, Diamond = diamond, Leader = leader });
         }
@@ -247,6 +298,7 @@ namespace NightSkySimulation.Presentation
 
         private void UpdateLayout()
         {
+            UpdateGridAndRulers();
             MapLabel hovered = FindHoveredSource();
             foreach (var label in labels)
             {
@@ -256,12 +308,14 @@ namespace NightSkySimulation.Presentation
                 label.Rect.gameObject.SetActive(visible);
                 if (label.Leader != null) label.Leader.gameObject.SetActive(false);
                 if (!visible) continue;
+                if (label.HoverOnly) label.Rect.SetAsLastSibling();
                 RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screen, null, out Vector2 point);
                 Vector2 desired = point + label.Offset;
                 Vector2 half = label.Rect.sizeDelta * 0.5f;
-                Rect bounds = canvasRect.rect;
-                desired.x = Mathf.Clamp(desired.x, bounds.xMin + half.x, bounds.xMax - half.x);
-                desired.y = Mathf.Clamp(desired.y, bounds.yMin + half.y, bounds.yMin + bounds.height * 0.82f - half.y);
+                Vector2 min = ScreenToCanvas(mapCamera.pixelRect.min);
+                Vector2 max = ScreenToCanvas(mapCamera.pixelRect.max);
+                desired.x = Mathf.Clamp(desired.x, min.x + RulerWidth + half.x, max.x - half.x);
+                desired.y = Mathf.Clamp(desired.y, min.y + RulerHeight + half.y, max.y - half.y);
                 label.Rect.anchoredPosition = desired;
                 if (label.Leader != null)
                 {
@@ -276,19 +330,137 @@ namespace NightSkySimulation.Presentation
             }
         }
 
+        private Vector2 ScreenToCanvas(Vector2 screen)
+        {
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screen, null, out Vector2 point);
+            return point;
+        }
+
+        private static void PlaceRect(RectTransform rect, Vector2 center, Vector2 size)
+        {
+            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.anchoredPosition = center;
+            rect.sizeDelta = size;
+        }
+
+        private void UpdateGridAndRulers()
+        {
+            Rect viewport = mapCamera.pixelRect;
+            if (gridMesh == null || viewport.width <= 0f || viewport.height <= 0f) return;
+            float uiScale = canvasRect.GetComponent<Canvas>().scaleFactor;
+            Vector3 center = mapCamera.transform.position;
+            if (lastGridViewport == viewport && lastGridPosition == center
+                && lastGridSize == mapCamera.orthographicSize && lastCanvasSize == canvasRect.rect.size
+                && lastCanvasScale == uiScale) return;
+            lastGridViewport = viewport;
+            lastGridPosition = center;
+            lastGridSize = mapCamera.orthographicSize;
+            lastCanvasSize = canvasRect.rect.size;
+            lastCanvasScale = uiScale;
+
+            float worldPerPixel = 2f * mapCamera.orthographicSize / viewport.height;
+            double step = MapScale.ChooseStep(worldPerPixel, uiScale);
+            float halfWidth = viewport.width * worldPerPixel * 0.5f;
+            float minX = Mathf.Max(-75f, center.x - halfWidth);
+            float maxX = Mathf.Min(75f, center.x + halfWidth);
+            float minY = Mathf.Max(-75f, center.z - mapCamera.orthographicSize);
+            float maxY = Mathf.Min(75f, center.z + mapCamera.orthographicSize);
+
+            Vector2 viewportMin = ScreenToCanvas(viewport.min);
+            Vector2 viewportMax = ScreenToCanvas(viewport.max);
+            Vector2 mapMin = ScreenToCanvas(mapCamera.WorldToScreenPoint(
+                MapCoordinates.ToWorld(new Vector2(-75f, -75f))));
+            Vector2 mapMax = ScreenToCanvas(mapCamera.WorldToScreenPoint(
+                MapCoordinates.ToWorld(new Vector2(75f, 75f))));
+            // Follow the map border while there is room for the rulers outside it.
+            // Once that border leaves the view, keep the rulers inside the viewport.
+            Vector2 min = Vector2.Max(viewportMin, mapMin - new Vector2(RulerWidth, RulerHeight));
+            Vector2 max = Vector2.Min(viewportMax, mapMax);
+            bool rulersVisible = max.x - min.x > RulerWidth && max.y - min.y > RulerHeight;
+            rulers.gameObject.SetActive(rulersVisible);
+            mapContentBounds = rulersVisible
+                ? Rect.MinMaxRect(min.x + RulerWidth, min.y + RulerHeight, max.x, max.y)
+                : Rect.zero;
+            PlaceRect(bottomRuler, new Vector2((min.x + max.x) * 0.5f, min.y + RulerHeight * 0.5f),
+                new Vector2(max.x - min.x, RulerHeight));
+            PlaceRect(leftRuler, new Vector2(min.x + RulerWidth * 0.5f, (min.y + max.y) * 0.5f),
+                new Vector2(RulerWidth, max.y - min.y));
+            PlaceRect(xAxisTitle.rectTransform, new Vector2(max.x - 27f, min.y + RulerHeight * 0.5f), new Vector2(50f, 22f));
+            PlaceRect(yAxisTitle.rectTransform, new Vector2(min.x + RulerWidth * 0.5f, max.y - 14f), new Vector2(46f, 22f));
+
+            gridVertices.Clear(); gridTriangles.Clear();
+            int usedLabels = 0;
+            foreach (double tick in MapScale.Ticks(minX, maxX, step))
+            {
+                float value = (float)tick;
+                if (value != 0f && minY <= maxY)
+                    AddLine(gridVertices, gridTriangles, new Vector2(value, minY), new Vector2(value, maxY), worldPerPixel, 0.02f);
+                Vector2 point = ScreenToCanvas(mapCamera.WorldToScreenPoint(MapCoordinates.ToWorld(new Vector2(value, 0f))));
+                // Suppress ticks near the corner and unit caption instead of moving them off their grid line.
+                if (point.x > min.x + RulerWidth + 25f && point.x < max.x - 75f)
+                    PlaceRulerLabel(ref usedLabels, tick, new Vector2(point.x, min.y + RulerHeight * 0.5f));
+            }
+            foreach (double tick in MapScale.Ticks(minY, maxY, step))
+            {
+                float value = (float)tick;
+                if (value != 0f && minX <= maxX)
+                    AddLine(gridVertices, gridTriangles, new Vector2(minX, value), new Vector2(maxX, value), worldPerPixel, 0.02f);
+                Vector2 point = ScreenToCanvas(mapCamera.WorldToScreenPoint(MapCoordinates.ToWorld(new Vector2(0f, value))));
+                if (point.y > min.y + RulerHeight + 12f && point.y < max.y - 36f)
+                    PlaceRulerLabel(ref usedLabels, tick, new Vector2(min.x + RulerWidth * 0.5f, point.y));
+            }
+            UpdateGridMesh(gridMesh);
+            for (int i = usedLabels; i < rulerLabels.Count; i++) rulerLabels[i].gameObject.SetActive(false);
+
+            gridVertices.Clear(); gridTriangles.Clear();
+            if (minY <= 0f && maxY >= 0f && minX <= maxX)
+                AddLine(gridVertices, gridTriangles, new Vector2(minX, 0f), new Vector2(maxX, 0f), worldPerPixel * 1.5f, 0.04f);
+            if (minX <= 0f && maxX >= 0f && minY <= maxY)
+                AddLine(gridVertices, gridTriangles, new Vector2(0f, minY), new Vector2(0f, maxY), worldPerPixel * 1.5f, 0.04f);
+            UpdateGridMesh(axesMesh);
+
+            gridVertices.Clear(); gridTriangles.Clear();
+            var corners = new[] { new Vector2(-75f, -75f), new Vector2(75f, -75f), new Vector2(75f, 75f), new Vector2(-75f, 75f) };
+            for (int i = 0; i < corners.Length; i++)
+                AddLine(gridVertices, gridTriangles, corners[i], corners[(i + 1) % 4], worldPerPixel * 1.5f, 0.06f);
+            UpdateGridMesh(borderMesh);
+        }
+
+        private void UpdateGridMesh(Mesh mesh)
+        {
+            mesh.Clear();
+            mesh.SetVertices(gridVertices);
+            mesh.SetTriangles(gridTriangles, 0);
+            mesh.RecalculateBounds();
+        }
+
+        private void PlaceRulerLabel(ref int index, double value, Vector2 position)
+        {
+            if (index == rulerLabels.Count)
+            {
+                var label = CreateText("Coordinate tick", rulers, "", MutedTextColor, 11);
+                label.horizontalOverflow = HorizontalWrapMode.Overflow;
+                rulerLabels.Add(label);
+            }
+            var text = rulerLabels[index++];
+            text.gameObject.SetActive(true);
+            text.text = value.ToString("0.###", Polish);
+            PlaceRect(text.rectTransform, position, new Vector2(46f, 22f));
+        }
+
         private MapLabel FindHoveredSource()
         {
             var mouse = Mouse.current;
             if (mouse == null || !Application.isFocused || navigation.IsDragging) return null;
             Vector2 pointer = mouse.position.ReadValue();
-            if (!mapCamera.pixelRect.Contains(pointer)) return null;
+            if (!mapContentBounds.Contains(ScreenToCanvas(pointer))) return null;
             MapLabel nearest = null;
             float nearestDistance = float.PositiveInfinity;
             foreach (var label in labels)
             {
                 if (!label.HoverOnly) continue;
                 Vector3 screen = mapCamera.WorldToScreenPoint(label.WorldPosition);
-                if (screen.z <= 0f || !mapCamera.pixelRect.Contains(screen)) continue;
+                if (screen.z <= 0f || !mapContentBounds.Contains(ScreenToCanvas(screen))) continue;
                 Vector3 edge = mapCamera.WorldToScreenPoint(label.WorldPosition + Vector3.right * label.HitRadius);
                 float radius = Mathf.Max(8f, Vector2.Distance(screen, edge));
                 Vector2 delta = pointer - (Vector2)screen;
@@ -302,12 +474,12 @@ namespace NightSkySimulation.Presentation
             return nearest;
         }
 
-        private void CreateMesh(string label, List<Vector3> vertices, List<int> triangles, Material material)
+        private Mesh CreateMesh(string label, List<Vector3> vertices, List<int> triangles, Material material)
         {
             var mesh = new Mesh { name = label };
             mesh.SetVertices(vertices);
             mesh.SetTriangles(triangles, 0);
-            mesh.RecalculateNormals();
+            if (vertices.Count > 0) mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             ownedResources.Add(mesh);
             var go = new GameObject(label, typeof(MeshFilter), typeof(MeshRenderer));
@@ -317,6 +489,7 @@ namespace NightSkySimulation.Presentation
             renderer.sharedMaterial = material;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
+            return mesh;
         }
 
         private static void AddQuad(List<Vector3> vertices, List<int> indices, Vector2 min, Vector2 max, float height)
@@ -355,6 +528,9 @@ namespace NightSkySimulation.Presentation
                 if (resource != null) Destroy(resource);
             ownedResources.Clear();
             labels.Clear();
+            rulerLabels.Clear();
+            gridMesh = axesMesh = borderMesh = null;
+            lastGridSize = -1f;
             canvasRect = null;
         }
     }

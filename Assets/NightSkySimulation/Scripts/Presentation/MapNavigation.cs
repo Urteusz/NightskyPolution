@@ -41,7 +41,7 @@ namespace NightSkySimulation.Presentation
                 return;
             }
 
-            if (Keyboard.current != null && Keyboard.current.homeKey.wasPressedThisFrame)
+            if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
                 ResetView();
 
             Vector2 pointer = mouse.position.ReadValue();

@@ -18,6 +18,11 @@ MonoBehaviour:
     positionKm: {x: 0, y: 0}
     emission: 1
     population: 100000
+  - id: city-02
+    displayName: "\u0141\xF3d\u017A"
+    positionKm: {x: 50, y: 20}
+    emission: 0.336
+    population: 100000
   zones:
   - id: zone-01
     displayName: Strefa 1
