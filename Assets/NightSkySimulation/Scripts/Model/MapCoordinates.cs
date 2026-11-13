@@ -5,7 +5,7 @@ namespace NightSkySimulation.Model
 {
     public static class MapCoordinates
     {
-        // Model Y is north on the flat map. Unity Y remains available for height.
+     
         public static Vector3 ToWorld(Vector2 positionKm, float unitsPerKm = 1f, float height = 0f)
         {
             ValidateScale(unitsPerKm);
