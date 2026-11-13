@@ -51,8 +51,11 @@ namespace NightSkySimulation.Model
     [Serializable]
     public sealed class IndustrialZoneData : SourceData
     {
+        public const float MinAreaKm2 = 0.05f;
+        public const float MaxAreaKm2 = 5f;
+
         [Tooltip("Illuminated yards, parking and roads in square kilometres, not building area.")]
-        [SerializeField] private float illuminatedAreaKm2 = 1f;
+        [Range(MinAreaKm2, MaxAreaKm2)] [SerializeField] private float illuminatedAreaKm2 = 1f;
         [InspectorName("Typ oświetlenia")]
         [Tooltip("Typ określa bazowy współczynnik gamma emisji strefy.")]
         [SerializeField] private ZoneLightingType lightingType = ZoneLightingType.IndustrialAverage;

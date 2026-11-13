@@ -13,7 +13,10 @@ namespace NightSkySimulation.Editor
         public override void OnInspectorGUI()
         {
             DrawDefaultInspector();
-            EditorGUILayout.HelpBox("Pozycje: km (-75 do 75). Populacja: osoby. Powierzchnia: oświetlone tereny w km². Emisja: 0-1. Zapisz projekt po edycji.", MessageType.Info);
+            bool live = (target.hideFlags & HideFlags.DontSave) != 0;
+            EditorGUILayout.HelpBox("Pozycje: km (-75 do 75). Populacja: osoby. Powierzchnia: oświetlone tereny w km². Emisja: 0-1. "
+                + (live ? "Kopia na to uruchomienie: zmiany od razu przeliczają mapę, scenariusz zostaje bez zmian."
+                        : "Zapisz projekt po edycji."), MessageType.Info);
             var errors = ScenarioValidator.Validate((SimulationScenario)target);
             foreach (string error in errors)
                 EditorGUILayout.HelpBox(error, MessageType.Error);
@@ -25,6 +28,13 @@ namespace NightSkySimulation.Editor
     [CustomEditor(typeof(SimulationMapView))]
     public sealed class SimulationMapViewEditor : UnityEditor.Editor
     {
+        private UnityEditor.Editor liveEditor;
+
+        private void OnDisable()
+        {
+            if (liveEditor != null) DestroyImmediate(liveEditor);
+        }
+
         public override void OnInspectorGUI()
         {
             DrawDefaultInspector();
@@ -37,33 +47,26 @@ namespace NightSkySimulation.Editor
             if (view.Glow == null) return;
 
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Źródła (tylko to uruchomienie)", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox("Suwaki zmieniają źródła na mapie, scenariusz pozostaje bez zmian. Odśwież mapę wczytuje go ponownie.", MessageType.None);
-            for (int i = 0; i < view.LiveCities.Count; i++)
-                DrawLiveSource(view, view.LiveCities[i], true, i);
-            for (int i = 0; i < view.LiveZones.Count; i++)
-                DrawLiveSource(view, view.LiveZones[i], false, i);
+            EditorGUILayout.LabelField("Scenariusz na żywo (tylko to uruchomienie)", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox("Te same pola co w scenariuszu, ale na jego kopii. Odśwież mapę wczytuje scenariusz ponownie.", MessageType.None);
+            CreateCachedEditor(view.LiveScenario, typeof(SimulationScenarioEditor), ref liveEditor);
+            EditorGUI.BeginChangeCheck();
+            liveEditor.OnInspectorGUI();
+            if (EditorGUI.EndChangeCheck())
+                view.ApplyLiveChanges();
+            if (view.Glow == null) return;
+
+            EditorGUILayout.LabelField("Wynik w miejscu źródeł", EditorStyles.boldLabel);
+            foreach (var city in view.LiveScenario.Cities) DrawSample(view, city, true);
+            foreach (var zone in view.LiveScenario.Zones) DrawSample(view, zone, false);
         }
 
-        private static void DrawLiveSource(SimulationMapView view, SourceData source, bool city, int index)
+        private static void DrawSample(SimulationMapView view, SourceData source, bool city)
         {
-            EditorGUILayout.LabelField((city ? "● " : "◆ ") + source.DisplayName, EditorStyles.miniBoldLabel);
-            EditorGUI.BeginChangeCheck();
-            Vector2 position = EditorGUILayout.Vector2Field("Position Km", source.PositionKm);
-            float f = EditorGUILayout.Slider("Emisja f", source.Emission, 0f, 1f);
-            int population = city
-                ? EditorGUILayout.IntSlider("Populacja", ((CityData)source).Population, CityData.MinPopulation, CityData.MaxPopulation)
-                : 0;
-            if (EditorGUI.EndChangeCheck())
-            {
-                if (city) view.SetCity(index, position, f, population);
-                else view.SetZone(index, position, f);
-                source = city ? (SourceData)view.LiveCities[index] : view.LiveZones[index];
-            }
             var s = view.SampleAt(source.PositionKm);
             var pl = System.Globalization.CultureInfo.GetCultureInfo("pl-PL");
-            EditorGUILayout.LabelField(" ", "R = " + s.R.ToString("0.###", pl) + "   μ = " + s.Mu.ToString("0.00", pl)
-                + "   strefy " + s.ZoneSharePercent.ToString("0.#", pl) + "%");
+            EditorGUILayout.LabelField((city ? "● " : "◆ ") + source.DisplayName, "R = " + s.R.ToString("0.###", pl)
+                + "   μ = " + s.Mu.ToString("0.00", pl) + "   strefy " + s.ZoneSharePercent.ToString("0.#", pl) + "%");
         }
 
         [DrawGizmo(GizmoType.Selected | GizmoType.NonSelected)]

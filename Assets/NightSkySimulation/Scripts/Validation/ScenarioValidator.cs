@@ -29,7 +29,7 @@ namespace NightSkySimulation.Validation
                 var zone = scenario.Zones[i];
                 string label = $"Strefa {i + 1}";
                 ValidateSource(zone, label, ids, errors);
-                if (zone != null && !InRange(zone.IlluminatedAreaKm2, 0.05f, 5f))
+                if (zone != null && !InRange(zone.IlluminatedAreaKm2, IndustrialZoneData.MinAreaKm2, IndustrialZoneData.MaxAreaKm2))
                     errors.Add($"{label}: powierzchnia musi mieścić się w zakresie 0,05-5 km².");
             }
             return errors;

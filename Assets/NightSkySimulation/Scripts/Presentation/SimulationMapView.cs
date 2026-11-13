@@ -22,9 +22,10 @@ namespace NightSkySimulation.Presentation
 
         public GlowGrid Glow { get; private set; }
 
-        // Runtime copies of the scenario sources; dragging changes these, never the asset.
-        private readonly List<CityData> cities = new List<CityData>();
-        private readonly List<IndustrialZoneData> zones = new List<IndustrialZoneData>();
+        // Play Mode copy of the scenario; the live Inspector edits this, never the asset.
+        private SimulationScenario liveScenario;
+        private IReadOnlyList<CityData> cities => liveScenario.Cities;
+        private IReadOnlyList<IndustrialZoneData> zones => liveScenario.Zones;
         private readonly Color32[] glowPixels = new Color32[GlowGrid.Size * GlowGrid.Size];
         private Texture2D glowTexture;
         private float logAt = -1f;
@@ -109,6 +110,7 @@ namespace NightSkySimulation.Presentation
             if (!Application.isPlaying)
                 return;
             ClearGenerated();
+            DestroyLiveScenario();
             var errors = ScenarioValidator.Validate(scenario);
             if (mapCamera == null)
                 errors.Add("Nie przypisano kamery mapy.");
@@ -122,22 +124,31 @@ namespace NightSkySimulation.Presentation
                 return;
             }
 
-            CopySources();
+            liveScenario = Instantiate(scenario);
+            liveScenario.name = scenario.name + " (na żywo)";
+            liveScenario.hideFlags = HideFlags.DontSave;
+            Build(resetView: true);
+        }
 
+        private void Build(bool resetView)
+        {
             generatedRoot = new GameObject("Generated map");
             // Presentation uses absolute model coordinates, independent of the host transform.
             generatedRoot.transform.SetParent(transform, false);
             generatedRoot.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
             generatedRoot.transform.localScale = Vector3.one;
 
-            mapCamera.orthographic = true;
-            mapCamera.transform.SetPositionAndRotation(new Vector3(0f, 200f, 0f), Quaternion.Euler(90f, 0f, 0f));
-            mapCamera.clearFlags = CameraClearFlags.SolidColor;
-            mapCamera.backgroundColor = PanelColor;
-            mapCamera.rect = new Rect(0f, 0f, 1f, 0.82f);
-            mapCamera.nearClipPlane = 0.1f;
-            mapCamera.farClipPlane = 400f;
-            navigation.ResetView();
+            if (resetView)
+            {
+                mapCamera.orthographic = true;
+                mapCamera.transform.SetPositionAndRotation(new Vector3(0f, 200f, 0f), Quaternion.Euler(90f, 0f, 0f));
+                mapCamera.clearFlags = CameraClearFlags.SolidColor;
+                mapCamera.backgroundColor = PanelColor;
+                mapCamera.rect = new Rect(0f, 0f, 1f, 0.82f);
+                mapCamera.nearClipPlane = 0.1f;
+                mapCamera.farClipPlane = 400f;
+                navigation.ResetView();
+            }
 
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             BuildCanvas();
@@ -212,46 +223,25 @@ namespace NightSkySimulation.Presentation
             }
         }
 
-        private void CopySources()
-        {
-            cities.Clear();
-            zones.Clear();
-            foreach (var c in scenario.Cities)
-                cities.Add(new CityData(c.Id, c.DisplayName, c.PositionKm, c.Emission, c.Population));
-            foreach (var z in scenario.Zones)
-                zones.Add(new IndustrialZoneData(z.Id, z.DisplayName, z.PositionKm, z.Emission, z.IlluminatedAreaKm2, z.LightingType));
-        }
-
-        /// <summary>Sources of the current Play Mode run; the Inspector sliders edit these, never the scenario asset.</summary>
-        public IReadOnlyList<CityData> LiveCities => cities;
-        public IReadOnlyList<IndustrialZoneData> LiveZones => zones;
+        /// <summary>Play Mode copy of the scenario; edit it, then call ApplyLiveChanges.</summary>
+        public SimulationScenario LiveScenario => liveScenario;
 
         public GlowSample SampleAt(Vector2 positionKm) =>
             GlowModel.Evaluate(cities, zones, positionKm, Glow.Parameters);
 
-        public void SetCity(int index, Vector2 positionKm, float emission, int population)
-        {
-            var c = cities[index];
-            cities[index] = new CityData(c.Id, c.DisplayName, ClampToMap(positionKm), Mathf.Clamp01(emission),
-                Mathf.Clamp(population, CityData.MinPopulation, CityData.MaxPopulation));
-            ApplySourceChanges();
-        }
-
-        public void SetZone(int index, Vector2 positionKm, float emission)
-        {
-            var z = zones[index];
-            zones[index] = new IndustrialZoneData(z.Id, z.DisplayName, ClampToMap(positionKm), Mathf.Clamp01(emission),
-                z.IlluminatedAreaKm2, z.LightingType);
-            ApplySourceChanges();
-        }
-
-        private static Vector2 ClampToMap(Vector2 p) => new Vector2(
-            Mathf.Clamp(p.x, SimulationScenario.MinCoordinateKm, SimulationScenario.MaxCoordinateKm),
-            Mathf.Clamp(p.y, SimulationScenario.MinCoordinateKm, SimulationScenario.MaxCoordinateKm));
-
-        private void ApplySourceChanges()
+        public void ApplyLiveChanges()
         {
             if (generatedRoot == null) return;
+            int sourceLabels = 0;
+            foreach (var label in labels)
+                if (label.SourceIndex >= 0) sourceLabels++;
+            if (sourceLabels != cities.Count + zones.Count)
+            {
+                // Sources were added or removed: rebuild markers, keep the live copy and the view.
+                ClearGenerated();
+                Build(resetView: false);
+                return;
+            }
             foreach (var label in labels)
             {
                 if (label.SourceIndex < 0) continue;
@@ -817,14 +807,22 @@ namespace NightSkySimulation.Presentation
             indices.AddRange(new[] { first, first + 1, first + 2, first, first + 2, first + 3 });
         }
 
-        private void OnDisable() => ClearGenerated();
+        private void OnDisable()
+        {
+            ClearGenerated();
+            DestroyLiveScenario();
+        }
+
+        private void DestroyLiveScenario()
+        {
+            if (liveScenario != null) Destroy(liveScenario);
+            liveScenario = null;
+        }
 
         private void ClearGenerated()
         {
             Glow = null;
             glowTexture = null;
-            cities.Clear();
-            zones.Clear();
             logAt = -1f;
             if (generatedRoot != null)
             {
