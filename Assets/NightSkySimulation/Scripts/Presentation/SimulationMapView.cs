@@ -29,6 +29,11 @@ namespace NightSkySimulation.Presentation
         private readonly Color32[] glowPixels = new Color32[GlowGrid.Size * GlowGrid.Size];
         private Texture2D glowTexture;
         private float logAt = -1f;
+        private const float MapViewportHeight = 0.74f;
+        private static readonly Plane MapPlane = new Plane(Vector3.up, Vector3.zero);
+        private Vector2? observerPointKm;
+        private Text observerReadout;
+        private RectTransform observerMarker;
         // Display-only colour scale for R (log10), not a model constant.
         private const float GlowScaleMinR = 0.01f;
         private const float GlowScaleMaxR = 10f;
@@ -144,7 +149,7 @@ namespace NightSkySimulation.Presentation
                 mapCamera.transform.SetPositionAndRotation(new Vector3(0f, 200f, 0f), Quaternion.Euler(90f, 0f, 0f));
                 mapCamera.clearFlags = CameraClearFlags.SolidColor;
                 mapCamera.backgroundColor = PanelColor;
-                mapCamera.rect = new Rect(0f, 0f, 1f, 0.82f);
+                mapCamera.rect = new Rect(0f, 0f, 1f, MapViewportHeight);
                 mapCamera.nearClipPlane = 0.1f;
                 mapCamera.farClipPlane = 400f;
                 navigation.ResetView();
@@ -176,6 +181,69 @@ namespace NightSkySimulation.Presentation
             foreach (var label in labels)
                 if (label.SourceIndex >= 0)
                     label.Content.text = SourceLabelText(label, p);
+            UpdateObserverReadout();
+        }
+
+        private void UpdateObserverReadout()
+        {
+            if (observerReadout == null) return;
+            if (!observerPointKm.HasValue)
+            {
+                observerReadout.text = "Punkt obserwacyjny: kliknij PPM na mapie.\n"
+                    + "Odczyt pokaże Rm, Rs, R i μ w wybranym miejscu.";
+                return;
+            }
+
+            Vector2 point = observerPointKm.Value;
+            // Liczymy w miejscu kliknięcia, bez zaokrąglania do węzła siatki.
+            var sample = SampleAt(point);
+            observerReadout.text = "Punkt: x = " + point.x.ToString("0.00", Polish)
+                + " km, y = " + point.y.ToString("0.00", Polish) + " km"
+                + "  |  Rm = " + sample.Rm.ToString("0.#####", Polish)
+                + "  |  Rs = " + sample.Rs.ToString("0.#####", Polish)
+                + "  |  R = " + sample.R.ToString("0.#####", Polish)
+                + "\nμ = " + sample.Mu.ToString("0.00", Polish) + " mag/arcsec²"
+                + "  |  Udział stref = " + sample.ZoneSharePercent.ToString("0.##", Polish) + "%"
+                + "  |  Rm, Rs, R: względem naturalnego tła. PPM zmienia punkt.";
+        }
+
+        private void UpdateObserverSelection()
+        {
+            var mouse = Mouse.current;
+            if (mouse == null || !Application.isFocused || navigation.IsDragging
+                || mouse.leftButton.isPressed || mouse.middleButton.isPressed
+                || !mouse.rightButton.wasPressedThisFrame) return;
+
+            Vector2 pointer = mouse.position.ReadValue();
+            if (!mapCamera.pixelRect.Contains(pointer)
+                || !mapContentBounds.Contains(ScreenToCanvas(pointer))) return;
+            Ray ray = mapCamera.ScreenPointToRay(pointer);
+            if (!MapPlane.Raycast(ray, out float distance)) return;
+            Vector2 point = MapCoordinates.ToModel(ray.GetPoint(distance));
+            if (point.x < SimulationScenario.MinCoordinateKm || point.x > SimulationScenario.MaxCoordinateKm
+                || point.y < SimulationScenario.MinCoordinateKm || point.y > SimulationScenario.MaxCoordinateKm) return;
+
+            observerPointKm = point;
+            UpdateObserverReadout();
+        }
+
+        private void UpdateObserverMarker()
+        {
+            if (observerMarker == null) return;
+            if (!observerPointKm.HasValue)
+            {
+                observerMarker.gameObject.SetActive(false);
+                return;
+            }
+            Vector3 screen = mapCamera.WorldToScreenPoint(MapCoordinates.ToWorld(observerPointKm.Value));
+            Vector2 position = ScreenToCanvas(screen);
+            bool visible = screen.z > 0f && mapCamera.pixelRect.Contains(screen)
+                && mapContentBounds.Contains(position);
+            observerMarker.gameObject.SetActive(visible);
+            if (!visible) return;
+
+            observerMarker.anchoredPosition = position;
+            observerMarker.SetAsLastSibling();
         }
 
         private static Color32 GlowColor(float t)
@@ -400,10 +468,11 @@ namespace NightSkySimulation.Presentation
             xAxisTitle = CreateText("X unit", rulers, "x [km]", TextColor, 11);
             yAxisTitle = CreateText("Y unit", rulers, "y [km]", TextColor, 11);
 
-            var headerRect = CreatePanel("Header", go.transform, PanelColor);
-            headerRect.anchorMin = new Vector2(0f, 0.82f);
-            headerRect.anchorMax = Vector2.one;
-            headerRect.offsetMin = headerRect.offsetMax = Vector2.zero;
+            var header = CreatePanel("Header", go.transform, PanelColor);
+            StretchText(header, new Vector2(0f, MapViewportHeight), Vector2.one);
+            var headerRect = new GameObject("Title and legend", typeof(RectTransform)).GetComponent<RectTransform>();
+            headerRect.SetParent(header, false);
+            StretchText(headerRect, new Vector2(0f, 0.38f), Vector2.one);
             var title = CreateText("Title", headerRect, "Sztuczna poświata nieba", TextColor, 24);
             title.alignment = TextAnchor.MiddleLeft;
             StretchText(title.rectTransform, new Vector2(0.03f, 0.63f), new Vector2(0.58f, 0.94f));
@@ -416,14 +485,31 @@ namespace NightSkySimulation.Presentation
             StretchText(legend.rectTransform, new Vector2(0.03f, 0.43f), new Vector2(0.58f, 0.62f));
             legend.resizeTextForBestFit = true; legend.resizeTextMinSize = 11; legend.resizeTextMaxSize = 14;
             var help = CreateText("Navigation help", headerRect,
-                "Scroll = zoom   |   LPM lub środkowy = przesuwanie   |   R = reset",
+                "Scroll = zoom   |   LPM lub środkowy = przesuwanie   |   PPM = punkt   |   R = reset widoku",
                 MutedTextColor, 12);
             help.alignment = TextAnchor.MiddleLeft;
             StretchText(help.rectTransform, new Vector2(0.03f, 0.04f), new Vector2(0.58f, 0.43f));
             help.resizeTextForBestFit = true; help.resizeTextMinSize = 9; help.resizeTextMaxSize = 12;
             BuildGlowLegend(headerRect);
 
-            var divider = CreatePanel("Header divider", headerRect, BorderColor);
+            observerReadout = CreateText("Observer readout", header, "", TextColor, 14);
+            observerReadout.alignment = TextAnchor.MiddleLeft;
+            observerReadout.resizeTextForBestFit = true;
+            observerReadout.resizeTextMinSize = 10;
+            observerReadout.resizeTextMaxSize = 14;
+            StretchText(observerReadout.rectTransform, new Vector2(0.03f, 0.03f), new Vector2(0.97f, 0.36f));
+
+            observerMarker = new GameObject("Observer marker", typeof(RectTransform)).GetComponent<RectTransform>();
+            observerMarker.SetParent(canvasRect, false);
+            PlaceRect(observerMarker, Vector2.zero, new Vector2(24f, 24f));
+            PlaceRect(CreatePanel("Observer horizontal border", observerMarker, PanelColor), Vector2.zero, new Vector2(24f, 6f));
+            PlaceRect(CreatePanel("Observer vertical border", observerMarker, PanelColor), Vector2.zero, new Vector2(6f, 24f));
+            var observerColor = new Color32(112, 214, 224, 255);
+            PlaceRect(CreatePanel("Observer horizontal", observerMarker, observerColor), Vector2.zero, new Vector2(20f, 2f));
+            PlaceRect(CreatePanel("Observer vertical", observerMarker, observerColor), Vector2.zero, new Vector2(2f, 20f));
+            observerMarker.gameObject.SetActive(false);
+
+            var divider = CreatePanel("Header divider", header, BorderColor);
             divider.anchorMin = Vector2.zero;
             divider.anchorMax = new Vector2(1f, 0f);
             divider.pivot = new Vector2(0.5f, 0f);
@@ -551,8 +637,11 @@ namespace NightSkySimulation.Presentation
 
         private void LateUpdate()
         {
-            if (generatedRoot != null)
-                UpdateLayout();
+            if (generatedRoot == null) return;
+            // Nawigacja aktualizuje kamerę w Update, więc punkt wybieramy dopiero teraz.
+            UpdateGridAndRulers();
+            UpdateObserverSelection();
+            UpdateLayout();
         }
 
         private void UpdateLayout()
@@ -587,6 +676,7 @@ namespace NightSkySimulation.Presentation
                     label.Leader.gameObject.SetActive(delta.magnitude > 4f);
                 }
             }
+            UpdateObserverMarker();
         }
 
         private Vector2 ScreenToCanvas(Vector2 screen)
@@ -839,6 +929,8 @@ namespace NightSkySimulation.Presentation
             gridMesh = axesMesh = borderMesh = null;
             lastGridSize = -1f;
             canvasRect = null;
+            observerReadout = null;
+            observerMarker = null;
         }
     }
 }
