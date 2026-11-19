@@ -12,7 +12,7 @@ using UnityEngine.UI;
 namespace NightSkySimulation.Presentation
 {
     [DisallowMultipleComponent]
-    public sealed class SimulationMapView : MonoBehaviour
+    public sealed partial class SimulationMapView : MonoBehaviour
     {
         [SerializeField] private SimulationScenario scenario;
         [SerializeField] private Camera mapCamera;
@@ -30,7 +30,6 @@ namespace NightSkySimulation.Presentation
         private Texture2D glowTexture;
         private float logAt = -1f;
         private const float MapViewportHeight = 0.74f;
-        private static readonly Plane MapPlane = new Plane(Vector3.up, Vector3.zero);
         private Vector2? observerPointKm;
         private Text observerReadout;
         private RectTransform observerMarker;
@@ -132,6 +131,8 @@ namespace NightSkySimulation.Presentation
             liveScenario = Instantiate(scenario);
             liveScenario.name = scenario.name + " (na żywo)";
             liveScenario.hideFlags = HideFlags.DontSave;
+            selectedSourceIndex = 0;
+            lastPresetEmission = null;
             Build(resetView: true);
         }
 
@@ -149,7 +150,7 @@ namespace NightSkySimulation.Presentation
                 mapCamera.transform.SetPositionAndRotation(new Vector3(0f, 200f, 0f), Quaternion.Euler(90f, 0f, 0f));
                 mapCamera.clearFlags = CameraClearFlags.SolidColor;
                 mapCamera.backgroundColor = PanelColor;
-                mapCamera.rect = new Rect(0f, 0f, 1f, MapViewportHeight);
+                UpdateControlsLayout();
                 mapCamera.nearClipPlane = 0.1f;
                 mapCamera.farClipPlane = 400f;
                 navigation.ResetView();
@@ -159,9 +160,12 @@ namespace NightSkySimulation.Presentation
             BuildCanvas();
             BuildMap();
             RecomputeGlow();
+            RefreshControls(true);
             LogGlow();
             Canvas.ForceUpdateCanvases();
+            UpdateGridAndRulers();
             UpdateLayout();
+            navigation.SetSourceView(this);
         }
 
         private void RecomputeGlow()
@@ -182,6 +186,7 @@ namespace NightSkySimulation.Presentation
                 if (label.SourceIndex >= 0)
                     label.Content.text = SourceLabelText(label, p);
             UpdateObserverReadout();
+            RefreshControls();
         }
 
         private void UpdateObserverReadout()
@@ -217,9 +222,8 @@ namespace NightSkySimulation.Presentation
             Vector2 pointer = mouse.position.ReadValue();
             if (!mapCamera.pixelRect.Contains(pointer)
                 || !mapContentBounds.Contains(ScreenToCanvas(pointer))) return;
-            Ray ray = mapCamera.ScreenPointToRay(pointer);
-            if (!MapPlane.Raycast(ray, out float distance)) return;
-            Vector2 point = MapCoordinates.ToModel(ray.GetPoint(distance));
+            if (!navigation.TryMapPoint(pointer, out Vector3 world)) return;
+            Vector2 point = MapCoordinates.ToModel(world);
             if (point.x < SimulationScenario.MinCoordinateKm || point.x > SimulationScenario.MaxCoordinateKm
                 || point.y < SimulationScenario.MinCoordinateKm || point.y > SimulationScenario.MaxCoordinateKm) return;
 
@@ -301,9 +305,14 @@ namespace NightSkySimulation.Presentation
         {
             if (generatedRoot == null) return;
             int sourceLabels = 0;
+            int cityLabels = 0;
             foreach (var label in labels)
-                if (label.SourceIndex >= 0) sourceLabels++;
-            if (sourceLabels != cities.Count + zones.Count)
+                if (label.SourceIndex >= 0)
+                {
+                    sourceLabels++;
+                    if (label.IsCity) cityLabels++;
+                }
+            if (sourceLabels != cities.Count + zones.Count || cityLabels != cities.Count)
             {
                 // Sources were added or removed: rebuild markers, keep the live copy and the view.
                 ClearGenerated();
@@ -357,7 +366,7 @@ namespace NightSkySimulation.Presentation
             {
                 case ZoneLightingType.IndustrialAverage: return "Przemysł przeciętny";
                 case ZoneLightingType.AirfieldLike: return "Węzeł całonocny (jak lotnisko)";
-                case ZoneLightingType.Conventional: return "Umowny (Sprawozdanie 2)";
+                case ZoneLightingType.Conventional: return "Bardzo intensywne oświetlenie";
                 default: return type.ToString();
             }
         }
@@ -446,7 +455,7 @@ namespace NightSkySimulation.Presentation
 
         private void BuildCanvas()
         {
-            var go = new GameObject("Map information", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
+            var go = new GameObject("Map information", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             go.transform.SetParent(generatedRoot.transform, false);
             var canvas = go.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -485,7 +494,7 @@ namespace NightSkySimulation.Presentation
             StretchText(legend.rectTransform, new Vector2(0.03f, 0.43f), new Vector2(0.58f, 0.62f));
             legend.resizeTextForBestFit = true; legend.resizeTextMinSize = 11; legend.resizeTextMaxSize = 14;
             var help = CreateText("Navigation help", headerRect,
-                "Scroll = zoom   |   LPM lub środkowy = przesuwanie   |   PPM = punkt   |   R = reset widoku",
+                "LPM: źródło lub mapa   |   ŚPM: mapa   |   PPM: punkt   |   Kółko: zoom   |   R: reset",
                 MutedTextColor, 12);
             help.alignment = TextAnchor.MiddleLeft;
             StretchText(help.rectTransform, new Vector2(0.03f, 0.04f), new Vector2(0.58f, 0.43f));
@@ -515,6 +524,7 @@ namespace NightSkySimulation.Presentation
             divider.pivot = new Vector2(0.5f, 0f);
             divider.sizeDelta = new Vector2(0f, 1f);
             divider.anchoredPosition = Vector2.zero;
+            BuildControls();
         }
 
         private void BuildGlowLegend(RectTransform header)
@@ -638,7 +648,7 @@ namespace NightSkySimulation.Presentation
         private void LateUpdate()
         {
             if (generatedRoot == null) return;
-            // Nawigacja aktualizuje kamerę w Update, więc punkt wybieramy dopiero teraz.
+            UpdateControlsLayout();
             UpdateGridAndRulers();
             UpdateObserverSelection();
             UpdateLayout();
@@ -646,7 +656,6 @@ namespace NightSkySimulation.Presentation
 
         private void UpdateLayout()
         {
-            UpdateGridAndRulers();
             MapLabel hovered = FindHoveredSource();
             foreach (var label in labels)
             {
@@ -677,6 +686,7 @@ namespace NightSkySimulation.Presentation
                 }
             }
             UpdateObserverMarker();
+            UpdateSelectedSourceMarker();
         }
 
         private Vector2 ScreenToCanvas(Vector2 screen)
@@ -830,23 +840,30 @@ namespace NightSkySimulation.Presentation
         {
             var mouse = Mouse.current;
             if (mouse == null || !Application.isFocused || navigation.IsDragging) return null;
-            Vector2 pointer = mouse.position.ReadValue();
+            return FindSourceAt(mouse.position.ReadValue());
+        }
+
+        private MapLabel FindSourceAt(Vector2 pointer)
+        {
             if (!mapContentBounds.Contains(ScreenToCanvas(pointer))) return null;
             MapLabel nearest = null;
             float nearestDistance = float.PositiveInfinity;
             foreach (var label in labels)
             {
-                if (!label.HoverOnly) continue;
+                if (label.SourceIndex < 0) continue;
                 Vector3 screen = mapCamera.WorldToScreenPoint(label.WorldPosition);
                 if (screen.z <= 0f || !mapContentBounds.Contains(ScreenToCanvas(screen))) continue;
                 Vector3 edge = mapCamera.WorldToScreenPoint(label.WorldPosition + Vector3.right * label.HitRadius);
                 float radius = Mathf.Max(8f, Vector2.Distance(screen, edge));
                 Vector2 delta = pointer - (Vector2)screen;
                 float distance = label.Diamond ? Mathf.Abs(delta.x) + Mathf.Abs(delta.y) : delta.magnitude;
-                if (distance <= radius && delta.sqrMagnitude < nearestDistance)
+                float distanceSquared = delta.sqrMagnitude;
+                bool selectedAtSameDistance = Mathf.Approximately(distanceSquared, nearestDistance)
+                    && SourceSelectionIndex(label) == selectedSourceIndex;
+                if (distance <= radius && (distanceSquared < nearestDistance || selectedAtSameDistance))
                 {
                     nearest = label;
-                    nearestDistance = delta.sqrMagnitude;
+                    nearestDistance = distanceSquared;
                 }
             }
             return nearest;
@@ -901,6 +918,12 @@ namespace NightSkySimulation.Presentation
         {
             ClearGenerated();
             DestroyLiveScenario();
+            if (ownedEventSystem != null)
+            {
+                ownedEventSystem.SetActive(false);
+                Destroy(ownedEventSystem);
+                ownedEventSystem = null;
+            }
         }
 
         private void DestroyLiveScenario()
@@ -911,6 +934,7 @@ namespace NightSkySimulation.Presentation
 
         private void ClearGenerated()
         {
+            if (navigation != null) navigation.SetSourceView(null);
             Glow = null;
             glowTexture = null;
             logAt = -1f;
@@ -931,6 +955,7 @@ namespace NightSkySimulation.Presentation
             canvasRect = null;
             observerReadout = null;
             observerMarker = null;
+            ClearControlsReferences();
         }
     }
 }

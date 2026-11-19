@@ -8,7 +8,7 @@ namespace NightSkySimulation.Model
         IndustrialAverage = 0,
         [InspectorName("Węzeł całonocny, jak lotnisko (γ = 0,325)")]
         AirfieldLike = 1,
-        [InspectorName("Umowny, Sprawozdanie 2 (γ = 1)")]
+        [InspectorName("Bardzo intensywne oświetlenie (γ = 1)")]
         Conventional = 2
     }
 }

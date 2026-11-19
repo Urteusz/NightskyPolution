@@ -34,8 +34,9 @@ namespace NightSkySimulation.Model
     {
         public const int MinPopulation = 5000;
         public const int MaxPopulation = 200000;
+        public const int DefaultPopulation = 100000;
         [Tooltip("Populacja jako parametr")]
-        [Range(MinPopulation, MaxPopulation)] [SerializeField] private int population = 100000;
+        [Range(MinPopulation, MaxPopulation)] [SerializeField] private int population = DefaultPopulation;
         public int Population => population;
 
         public CityData() { }
@@ -52,8 +53,9 @@ namespace NightSkySimulation.Model
     {
         public const float MinAreaKm2 = 0.05f;
         public const float MaxAreaKm2 = 5f;
+        public const float DefaultAreaKm2 = 1f;
         [Tooltip("Strefa w kilometrach kwadratowych")]
-        [Range(MinAreaKm2, MaxAreaKm2)] [SerializeField] private float illuminatedAreaKm2 = 1f;
+        [Range(MinAreaKm2, MaxAreaKm2)] [SerializeField] private float illuminatedAreaKm2 = DefaultAreaKm2;
         [InspectorName("Typ oświetlenia")]
         [Tooltip("Typ określa bazowy współczynnik gamma emisji strefy.")]
         [SerializeField] private ZoneLightingType lightingType = ZoneLightingType.IndustrialAverage;
@@ -83,5 +85,88 @@ namespace NightSkySimulation.Model
 
         public IReadOnlyList<CityData> Cities => cities;
         public IReadOnlyList<IndustrialZoneData> Zones => zones;
+
+        public bool TryUpdateCity(int index, Vector2 positionKm, float emission, int population)
+        {
+            if (index < 0 || index >= cities.Count || cities[index] == null
+                || !ValidPosition(positionKm) || !InRange(emission, 0f, 1f)
+                || population < CityData.MinPopulation || population > CityData.MaxPopulation) return false;
+            var city = cities[index];
+            cities[index] = new CityData(city.Id, city.DisplayName, positionKm, emission, population);
+            return true;
+        }
+
+        public bool TryUpdateZone(int index, Vector2 positionKm, float emission,
+            float areaKm2, ZoneLightingType lightingType)
+        {
+            if (index < 0 || index >= zones.Count || zones[index] == null
+                || !ValidPosition(positionKm) || !InRange(emission, 0f, 1f)
+                || !InRange(areaKm2, IndustrialZoneData.MinAreaKm2, IndustrialZoneData.MaxAreaKm2)
+                || !Enum.IsDefined(typeof(ZoneLightingType), lightingType)) return false;
+            var zone = zones[index];
+            zones[index] = new IndustrialZoneData(zone.Id, zone.DisplayName, positionKm, emission, areaKm2, lightingType);
+            return true;
+        }
+
+        public bool TryAddCity(Vector2 positionKm)
+        {
+            if (!ValidPosition(positionKm)) return false;
+            cities.Add(new CityData($"city-{Guid.NewGuid():N}", NextName(cities, "Miasto"),
+                positionKm, 1f, CityData.DefaultPopulation));
+            return true;
+        }
+
+        public bool TryRemoveCity(int index)
+        {
+            if (index < 0 || index >= cities.Count) return false;
+            cities.RemoveAt(index);
+            return true;
+        }
+
+        public bool TryAddZone(Vector2 positionKm, float emission)
+        {
+            if (!ValidPosition(positionKm) || !InRange(emission, 0f, 1f)) return false;
+
+            zones.Add(new IndustrialZoneData($"zone-{Guid.NewGuid():N}", NextName(zones, "Strefa"),
+                positionKm, emission, IndustrialZoneData.DefaultAreaKm2));
+            return true;
+        }
+
+        private static string NextName<T>(List<T> sources, string prefix) where T : SourceData
+        {
+            int number = sources.Count + 1;
+            string name;
+            do
+            {
+                name = $"{prefix} {number++}";
+            } while (sources.Exists(source => string.Equals(source?.DisplayName?.Trim(), name, StringComparison.OrdinalIgnoreCase)));
+            return name;
+        }
+
+        public bool TryRemoveZone(int index)
+        {
+            if (index < 0 || index >= zones.Count) return false;
+            zones.RemoveAt(index);
+            return true;
+        }
+
+        // Scenariusze A/B/C zmieniają tylko emisję stref, bez ruszania geometrii i miast.
+        public bool TrySetZoneEmission(float emission)
+        {
+            if (!InRange(emission, 0f, 1f) || zones.Exists(zone => zone == null)) return false;
+            for (int i = 0; i < zones.Count; i++)
+            {
+                var zone = zones[i];
+                zones[i] = new IndustrialZoneData(zone.Id, zone.DisplayName, zone.PositionKm,
+                    emission, zone.IlluminatedAreaKm2, zone.LightingType);
+            }
+            return true;
+        }
+
+        private static bool ValidPosition(Vector2 point) =>
+            InRange(point.x, MinCoordinateKm, MaxCoordinateKm) && InRange(point.y, MinCoordinateKm, MaxCoordinateKm);
+
+        private static bool InRange(float value, float min, float max) =>
+            !float.IsNaN(value) && !float.IsInfinity(value) && value >= min && value <= max;
     }
 }

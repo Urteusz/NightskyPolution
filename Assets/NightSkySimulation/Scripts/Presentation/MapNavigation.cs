@@ -1,5 +1,7 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 namespace NightSkySimulation.Presentation
 {
@@ -13,15 +15,24 @@ namespace NightSkySimulation.Presentation
         private Vector2 previousPointer;
         private Rect lastViewport;
         private int dragButton = -1;
+        private SimulationMapView sourceView;
+        private bool draggingSource;
         public bool IsDragging => dragButton >= 0;
 
         private void OnEnable() => ResetView();
+
+        internal void SetSourceView(SimulationMapView view)
+        {
+            if (sourceView == view) return;
+            EndDrag();
+            sourceView = view;
+        }
 
         public void ResetView()
         {
             mapCamera = GetComponent<Camera>();
             zoom = 1f;
-            dragButton = -1;
+            EndDrag();
             mapCamera.transform.position = new Vector3(0f, mapCamera.transform.position.y, 0f);
             ApplyZoomAndBounds();
         }
@@ -30,25 +41,32 @@ namespace NightSkySimulation.Presentation
         {
             if (mapCamera.pixelRect != lastViewport)
             {
-                dragButton = -1;
+                EndDrag();
                 ApplyZoomAndBounds();
             }
 
             var mouse = Mouse.current;
             if (!Application.isFocused || mouse == null)
             {
-                dragButton = -1;
+                EndDrag();
                 return;
             }
 
-            if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
+            var selected = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
+            bool editingText = selected != null && selected.TryGetComponent<InputField>(out var input) && input.isFocused;
+            if (!editingText && Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
                 ResetView();
 
             Vector2 pointer = mouse.position.ReadValue();
             bool inside = mapCamera.pixelRect.Contains(pointer);
             if (!IsDragging && inside)
             {
-                if (mouse.leftButton.wasPressedThisFrame) dragButton = 0;
+                if (mouse.leftButton.wasPressedThisFrame)
+                {
+                    dragButton = 0;
+                    draggingSource = sourceView != null && TryMapPoint(pointer, out Vector3 world)
+                        && sourceView.TryStartSourceDrag(pointer, world);
+                }
                 else if (mouse.middleButton.wasPressedThisFrame) dragButton = 1;
                 if (IsDragging) previousPointer = pointer;
             }
@@ -56,7 +74,14 @@ namespace NightSkySimulation.Presentation
             if (IsDragging)
             {
                 bool held = dragButton == 0 ? mouse.leftButton.isPressed : mouse.middleButton.isPressed;
-                if (!held) dragButton = -1;
+                if (draggingSource)
+                {
+                    if (inside && sourceView != null && TryMapPoint(pointer, out Vector3 world))
+                        sourceView.MoveDraggedSource(pointer, world);
+                    if (!held) EndDrag(selectSource: inside);
+                    return;
+                }
+                if (!held) EndDrag();
                 else if (inside && TryMapPoint(previousPointer, out Vector3 previous)
                     && TryMapPoint(pointer, out Vector3 current))
                 {
@@ -78,7 +103,7 @@ namespace NightSkySimulation.Presentation
             ClampPosition();
         }
 
-        private bool TryMapPoint(Vector2 screen, out Vector3 point)
+        internal bool TryMapPoint(Vector2 screen, out Vector3 point)
         {
             Ray ray = mapCamera.ScreenPointToRay(screen);
             if (MapPlane.Raycast(ray, out float distance))
@@ -120,6 +145,14 @@ namespace NightSkySimulation.Presentation
             mapCamera.transform.position = position;
         }
 
-        private void OnDisable() => dragButton = -1;
+        private void EndDrag(bool selectSource = false)
+        {
+            if (draggingSource && sourceView != null)
+                sourceView.EndSourceDrag(selectSource);
+            draggingSource = false;
+            dragButton = -1;
+        }
+
+        private void OnDisable() => EndDrag();
     }
 }
