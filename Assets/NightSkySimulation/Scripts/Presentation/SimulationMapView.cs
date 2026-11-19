@@ -187,11 +187,17 @@ namespace NightSkySimulation.Presentation
                     label.Content.text = SourceLabelText(label, p);
             UpdateObserverReadout();
             RefreshControls();
+            if (observerCamera != null && !skyPresetChanging)
+            {
+                skyFieldDirty = true;
+                skyPreset = ActivePresetEmission() ?? -1f;
+            }
         }
 
         private void UpdateObserverReadout()
         {
             if (observerReadout == null) return;
+            openObserver.interactable = observerPointKm.HasValue;
             if (!observerPointKm.HasValue)
             {
                 observerReadout.text = "Punkt obserwacyjny: kliknij PPM na mapie.\n"
@@ -506,7 +512,8 @@ namespace NightSkySimulation.Presentation
             observerReadout.resizeTextForBestFit = true;
             observerReadout.resizeTextMinSize = 10;
             observerReadout.resizeTextMaxSize = 14;
-            StretchText(observerReadout.rectTransform, new Vector2(0.03f, 0.03f), new Vector2(0.97f, 0.36f));
+            StretchText(observerReadout.rectTransform, new Vector2(0.03f, 0.03f), new Vector2(0.75f, 0.36f));
+            BuildObserverButton(header);
 
             observerMarker = new GameObject("Observer marker", typeof(RectTransform)).GetComponent<RectTransform>();
             observerMarker.SetParent(canvasRect, false);
@@ -648,6 +655,11 @@ namespace NightSkySimulation.Presentation
         private void LateUpdate()
         {
             if (generatedRoot == null) return;
+            if (observerCamera != null)
+            {
+                UpdateObserverView();
+                return;
+            }
             UpdateControlsLayout();
             UpdateGridAndRulers();
             UpdateObserverSelection();
@@ -934,6 +946,13 @@ namespace NightSkySimulation.Presentation
 
         private void ClearGenerated()
         {
+            CloseObserver();
+            observerView = null;
+            openObserver = null;
+            skyReadout = null;
+            skyMaterial = null;
+            skyField = null;
+            skyPixels = null;
             if (navigation != null) navigation.SetSourceView(null);
             Glow = null;
             glowTexture = null;

@@ -39,6 +39,7 @@ namespace NightSkySimulation.Presentation
 
         private void Update()
         {
+            if (!mapCamera.enabled) return;
             if (mapCamera.pixelRect != lastViewport)
             {
                 EndDrag();
