@@ -13,10 +13,12 @@ namespace NightSkySimulation.Presentation
         private Camera observerCamera;
         private Material skyMaterial;
         private Texture2D skyField;
+        private DirectionalSky.Sample[] skySamples;
         private Color[] skyPixels;
         private Text skyReadout;
         private float skyYaw, skyPitch;
         private float skyPreset = -1f;
+        private float uploadedSkyPreset, skyMeanR, skyFieldScale;
         private bool skyDragging, skyPresetChanging, skyFieldDirty;
         private static readonly string[] Compass = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
 
@@ -80,7 +82,8 @@ namespace NightSkySimulation.Presentation
             camera.farClipPlane = 30f;
 
             skyMaterial = new Material(shader);
-            skyPixels = new Color[DirectionalSky.Width * DirectionalSky.Height];
+            skySamples = new DirectionalSky.Sample[DirectionalSky.Width * DirectionalSky.Height];
+            skyPixels = new Color[skySamples.Length];
             skyField = new Texture2D(DirectionalSky.Width, DirectionalSky.Height, TextureFormat.RGBAHalf, false, true)
             {
                 wrapModeU = TextureWrapMode.Repeat,
@@ -167,28 +170,52 @@ namespace NightSkySimulation.Presentation
                 skyPitch = Mathf.Clamp(skyPitch + delta.y, -30f, 90f);
             }
 
-            if (skyFieldDirty)
+            if (skyFieldDirty || uploadedSkyPreset != skyPreset)
             {
-                DirectionalSky.Fill(liveScenario, observerPointKm.Value, Glow.Parameters, skyPixels);
-                skyField.SetPixels(skyPixels);
-                skyField.Apply(false);
+                if (skyFieldDirty)
+                    DirectionalSky.Fill(liveScenario, observerPointKm.Value, Glow.Parameters, skySamples);
+                UploadSkyField();
                 skyFieldDirty = false;
             }
-            skyMaterial.SetFloat("_ZonePreset", skyPreset);
+
             observerCamera.transform.rotation = Quaternion.Euler(-skyPitch, skyYaw, 0f);
             var point = observerPointKm.Value;
             string heading = Compass[Mathf.RoundToInt(skyYaw / 45f) % Compass.Length];
             string scenario = skyPreset == 0f ? "A" : skyPreset == 1f ? "B" : skyPreset == 0.5f ? "C" : "własny";
             skyReadout.text = $"({point.x.ToString("0.0", Polish)}, {point.y.ToString("0.0", Polish)}) km  |  {heading} {skyYaw:0}°"
-                + $"  |  Nad horyzontem {skyPitch:0}°  |  Scenariusz {scenario}";
+                + $"  |  Nad horyzontem {skyPitch:0}°  |  Scenariusz {scenario}"
+                + $"\nŚrednia R półsfery {skyMeanR.ToString("0.###", Polish)}";
             if (skyPitch < 0f) return;
-            Color value = SampleSkyField();
-            float artificial = value.r + (skyPreset < 0f ? value.g : skyPreset * value.b);
-            skyReadout.text += $"\nR w kierunku patrzenia {artificial.ToString("0.###", Polish)}"
+            float artificial = SampleSkyLuminance();
+            skyReadout.text += $"  |  R w kierunku {artificial.ToString("0.#####", Polish)}"
                 + $"  |  μ {GlowModel.Magnitude(artificial, Glow.Parameters).ToString("0.00", Polish)} mag/arcsec²";
         }
 
-        private Color SampleSkyField()
+        private void UploadSkyField()
+        {
+            float peak = 0f;
+            for (int i = 0; i < skySamples.Length; i++)
+            {
+                Vector3 xyz = skySamples[i].Xyz(skyPreset);
+                skyPixels[i] = new Color(xyz.x, xyz.y, xyz.z, 0f);
+                peak = Mathf.Max(peak, Mathf.Max(xyz.x, Mathf.Max(xyz.y, xyz.z)));
+            }
+            // Wspólny mnożnik zachowuje liniową interpolację XYZ w teksturze RGBAHalf.
+            skyFieldScale = Mathf.Max(1f, peak / 32768f);
+            if (skyFieldScale > 1f)
+            {
+                float inverseScale = 1f / skyFieldScale;
+                for (int i = 0; i < skyPixels.Length; i++)
+                    skyPixels[i] *= inverseScale;
+            }
+            skyMaterial.SetFloat("_SkyFieldScale", skyFieldScale);
+            skyField.SetPixels(skyPixels);
+            skyField.Apply(false);
+            skyMeanR = DirectionalSky.MeanLuminance(skySamples, skyPreset);
+            uploadedSkyPreset = skyPreset;
+        }
+
+        private float SampleSkyLuminance()
         {
             float x = skyYaw / 360f * DirectionalSky.Width;
             float y = skyPitch / 90f * (DirectionalSky.Height - 1);
@@ -199,9 +226,9 @@ namespace NightSkySimulation.Presentation
             int top = Mathf.Min(bottom + 1, DirectionalSky.Height - 1);
             int bottomRow = bottom * DirectionalSky.Width;
             int topRow = top * DirectionalSky.Width;
-            Color low = Color.Lerp(skyPixels[bottomRow + left], skyPixels[bottomRow + right], x - xIndex);
-            Color high = Color.Lerp(skyPixels[topRow + left], skyPixels[topRow + right], x - xIndex);
-            return Color.Lerp(low, high, y - bottom);
+            float low = Mathf.Lerp(skyPixels[bottomRow + left].g, skyPixels[bottomRow + right].g, x - xIndex);
+            float high = Mathf.Lerp(skyPixels[topRow + left].g, skyPixels[topRow + right].g, x - xIndex);
+            return Mathf.Lerp(low, high, y - bottom) * skyFieldScale;
         }
 
         private static Texture2D BuildStarField()

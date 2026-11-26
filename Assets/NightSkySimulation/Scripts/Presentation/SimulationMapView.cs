@@ -952,6 +952,7 @@ namespace NightSkySimulation.Presentation
             skyReadout = null;
             skyMaterial = null;
             skyField = null;
+            skySamples = null;
             skyPixels = null;
             if (navigation != null) navigation.SetSourceView(null);
             Glow = null;

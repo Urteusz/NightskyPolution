@@ -2,9 +2,9 @@ Shader "NightSkySimulation/ObserverSky"
 {
     Properties
     {
-        _SkyField ("Directional brightness", 2D) = "black" {}
+        _SkyField ("Directional CIE XYZ", 2D) = "black" {}
+        _SkyFieldScale ("Sky field scale", Float) = 1
         _Stars ("Star field", 2D) = "black" {}
-        _ZonePreset ("Zone preset", Float) = -1
     }
     SubShader
     {
@@ -23,7 +23,7 @@ Shader "NightSkySimulation/ObserverSky"
             SAMPLER(sampler_Stars);
             CBUFFER_START(UnityPerMaterial)
                 float4 _SkyField_TexelSize;
-                float _ZonePreset;
+                float _SkyFieldScale;
             CBUFFER_END
 
             struct Varyings
@@ -40,6 +40,24 @@ Shader "NightSkySimulation/ObserverSky"
                 return output;
             }
 
+            float3 DisplaySky(float3 xyz)
+            {
+                const float3x3 xyzToRgb = float3x3(
+                     3.2406255, -1.5372080, -0.4986286,
+                    -0.9689307,  1.8757561,  0.0415175,
+                     0.0557101, -0.2040211,  1.0569959);
+                float3 rgb = mul(xyzToRgb, xyz);
+                float y = xyz.y;
+                float lowest = min(rgb.r, min(rgb.g, rgb.b));
+                // Przesunięcie ku neutralnemu RGB zachowuje Y przy ujemnym kanale.
+                rgb = lerp(y.xxx, rgb, y / (y - min(lowest, 0.0)));
+
+                // Y = 1 (ciemne niebo) odpowiada 0.004 liniowej bieli ekranu.
+                float logY = log2(1.0 + y);
+                float displayY = logY / (249.0 + logY);
+                return max(rgb * (displayY / y), 0.0);
+            }
+
             float4 Frag(Varyings input) : SV_Target
             {
                 float3 direction = normalize(input.direction);
@@ -49,13 +67,11 @@ Shader "NightSkySimulation/ObserverSky"
                 float v = saturate(elevation / 1.57079632679);
                 float2 texel = _SkyField_TexelSize.xy;
                 float2 uv = float2(turn + 0.5 * texel.x, v * (1.0 - texel.y) + 0.5 * texel.y);
-                float3 field = SAMPLE_TEXTURE2D(_SkyField, sampler_SkyField, uv).rgb;
-                float pollution = field.r + (_ZonePreset < 0.0 ? field.g : _ZonePreset * field.b);
-                float3 background = float3(0.31, 0.49, 0.92);
-                float3 glow = pollution * float3(1.0, 0.77, 0.56);
-                float3 sky = 1.0 - exp(-0.008 * (background + glow));
+                float3 pollution = SAMPLE_TEXTURE2D(_SkyField, sampler_SkyField, uv).rgb * _SkyFieldScale;
+                float3 naturalSky = float3(0.9717, 1.0, 1.9448);
+                float3 sky = DisplaySky(naturalSky + pollution);
                 float star = SAMPLE_TEXTURE2D(_Stars, sampler_Stars, float2(turn, v)).r;
-                float starVisibility = exp(-0.12 * pollution) * smoothstep(0.0, 0.095, elevation);
+                float starVisibility = exp(-0.12 * pollution.y) * smoothstep(0.0, 0.095, elevation);
                 sky += float3(0.72, 0.82, 1.0) * star * starVisibility * 0.38;
 
                 // Sylwetki mają stały azymut. Wprowadzają poziom odniesienia dla łuny.
