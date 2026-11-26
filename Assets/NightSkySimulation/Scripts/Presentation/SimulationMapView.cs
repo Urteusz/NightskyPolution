@@ -24,7 +24,7 @@ namespace NightSkySimulation.Presentation
 
         public GlowGrid Glow { get; private set; }
 
-        // Play Mode copy of the scenario; the live Inspector edits this, never the asset.
+        // Kopia scenariusza na czas Play Mode; Inspector edytuje ją, a nie asset.
         private SimulationScenario liveScenario;
         private IReadOnlyList<CityData> cities => liveScenario.Cities;
         private IReadOnlyList<IndustrialZoneData> zones => liveScenario.Zones;
@@ -36,12 +36,12 @@ namespace NightSkySimulation.Presentation
         private RectTransform observerMarker;
         private bool uiBound;
         private readonly Vector3[] mapAreaCorners = new Vector3[4];
-        // Display-only colour scale for R (log10), not a model constant.
+        // Skala kolorów R (log10) tylko do wyświetlania, nie stała modelu.
         public const float GlowScaleMinR = 0.01f;
         public const float GlowScaleMaxR = 10f;
         private static readonly Color32[] GlowStops =
         {
-            // First stop is the map ground, so the glow rises out of the night instead of covering it.
+            // Pierwszy kolor to tło mapy, więc poświata wyłania się z nocy zamiast ją zakrywać.
             new Color32(18, 18, 18, 255), new Color32(42, 31, 24, 255), new Color32(78, 48, 32, 255),
             new Color32(138, 74, 34, 255), new Color32(199, 116, 44, 255), new Color32(235, 174, 90, 255),
             new Color32(255, 241, 214, 255)
@@ -78,7 +78,7 @@ namespace NightSkySimulation.Presentation
         private const float MinorTickLength = 4f;
         private static readonly Color MarkerColor = new Color32(242, 240, 236, 255);
         private static readonly Color GroundColor = new Color32(18, 18, 18, 255);
-        // Header, rulers, tooltips and the camera background share one colour.
+        // Nagłówek, linijki, podpowiedzi i tło kamery mają jeden kolor.
         private static readonly Color PanelColor = UiKit.PanelColor;
         private static readonly Color TextColor = UiKit.TextColor;
         private static readonly Color MutedTextColor = UiKit.MutedTextColor;
@@ -148,7 +148,7 @@ namespace NightSkySimulation.Presentation
         private void Build(bool resetView)
         {
             generatedRoot = new GameObject("Generated map");
-            // Presentation uses absolute model coordinates, independent of the host transform.
+            // Widok liczy we współrzędnych modelu, niezależnie od transformu rodzica.
             generatedRoot.transform.SetParent(transform, false);
             generatedRoot.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
             generatedRoot.transform.localScale = Vector3.one;
@@ -188,7 +188,7 @@ namespace NightSkySimulation.Presentation
                 float r = Glow.Rm[k] + Glow.Rs[k];
                 glowPixels[k] = GlowColor(r <= GlowScaleMinR ? 0f : (Mathf.Log10(r) - minLog) / span);
             }
-            // Texture row j / column i matches the grid index j * Size + i (model y up, x right).
+            // Wiersz j i kolumna i tekstury to indeks siatki j * Size + i (y w górę, x w prawo).
             glowTexture.SetPixels32(glowPixels);
             glowTexture.Apply(false);
             foreach (var label in labels)
@@ -302,7 +302,7 @@ namespace NightSkySimulation.Presentation
             if (generatedRoot == null || Glow == null) return;
             if (!Mathf.Approximately(gammaScale, Glow.Parameters.GammaScale))
                 RecomputeGlow();
-            // Log once the values settle, not on every slider step.
+            // Log dopiero po ustaleniu wartości, nie przy każdym kroku suwaka.
             if (logAt >= 0f && Time.unscaledTime >= logAt)
             {
                 logAt = -1f;
@@ -310,7 +310,7 @@ namespace NightSkySimulation.Presentation
             }
         }
 
-        /// <summary>Play Mode copy of the scenario; edit it, then call ApplyLiveChanges.</summary>
+        /// <summary>Kopia scenariusza na czas Play Mode; po zmianach wywołaj ApplyLiveChanges.</summary>
         public SimulationScenario LiveScenario => liveScenario;
 
         public GlowSample SampleAt(Vector2 positionKm) =>
@@ -329,7 +329,7 @@ namespace NightSkySimulation.Presentation
                 }
             if (sourceLabels != cities.Count + zones.Count || cityLabels != cities.Count)
             {
-                // Sources were added or removed: rebuild markers, keep the live copy and the view.
+                // Doszło lub ubyło źródeł: przebudowa znaczników bez resetu kopii i widoku.
                 ClearGenerated();
                 Build(resetView: false);
                 return;
@@ -338,7 +338,7 @@ namespace NightSkySimulation.Presentation
             {
                 if (label.SourceIndex < 0) continue;
                 Vector2 positionKm = Source(label).PositionKm;
-                // Marker vertices are built in absolute coordinates, so the transform holds only the displacement.
+                // Wierzchołki znacznika są we współrzędnych bezwzględnych, więc transform trzyma tylko przesunięcie.
                 label.Marker.position = MapCoordinates.ToWorld(positionKm) - MapCoordinates.ToWorld(label.BuiltAtKm);
                 label.WorldPosition = MapCoordinates.ToWorld(positionKm, height: 0.15f);
             }
@@ -407,7 +407,7 @@ namespace NightSkySimulation.Presentation
             AddQuad(vertices, triangles, new Vector2(-75f, -75f), new Vector2(75f, 75f), 0f);
             CreateMesh("Map background", vertices, triangles, background);
 
-            // Glow layer: texel centres sit on the grid nodes at -75..75 km.
+            // Środki tekseli poświaty leżą na węzłach siatki od -75 do 75 km.
             glowTexture = new Texture2D(GlowGrid.Size, GlowGrid.Size, TextureFormat.RGBA32, false)
                 { name = "Glow", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
             ownedResources.Add(glowTexture);
@@ -436,7 +436,7 @@ namespace NightSkySimulation.Presentation
 
         private void BuildMarker(SourceData source, bool isCity, int index, Material fill, Material outline)
         {
-            // Flat light shape over a ground-coloured rim, so it reads on the night and in the glow core.
+            // Jasny kształt na obwódce w kolorze tła, widoczny i na ciemnej mapie, i w jądrze poświaty.
             int segments = isCity ? 32 : 4;
             float radius = isCity ? 1.4f : 1.6f;
             var marker = CreateMeshObject(source.DisplayName + " [" + source.Id + "]",
@@ -444,7 +444,7 @@ namespace NightSkySimulation.Presentation
             var rim = CreateMeshObject("Outline", MarkerShape(source.PositionKm, segments, radius, 0.14f, out triangles),
                 triangles, outline);
             rim.transform.SetParent(marker.transform, true);
-            // Text is filled by RecomputeGlow, which also adds R and μ at the source.
+            // Tekst wpisuje RecomputeGlow, razem z R i μ w miejscu źródła.
             var label = AddMapLabel("", source.PositionKm, TextColor, new Vector2(0f, isCity ? 62f : 72f), 13,
                 new Vector2(300f, isCity ? 100f : 118f), true, radius, !isCity);
             label.IsCity = isCity;
@@ -468,7 +468,7 @@ namespace NightSkySimulation.Presentation
             return vertices;
         }
 
-        // Linijki i znaczniki zależą od widoku mapy, więc powstają w kodzie, pod całym interfejsem ze sceny.
+        // Linijki i znaczniki zależą od widoku mapy, więc powstają w kodzie, pod interfejsem ze sceny.
         private void BuildOverlay()
         {
             canvasRect = new GameObject("Map overlay (generated)", typeof(RectTransform)).GetComponent<RectTransform>();
@@ -667,9 +667,8 @@ namespace NightSkySimulation.Presentation
                 MapCoordinates.ToWorld(new Vector2(-75f, -75f))));
             Vector2 mapMax = ScreenToCanvas(mapCamera.WorldToScreenPoint(
                 MapCoordinates.ToWorld(new Vector2(75f, 75f))));
-            // Follow the map border while there is room for the rulers outside it.
-            // Once that border leaves the view, keep the rulers inside the viewport.
-            // Granica ma 1,5 px szerokości i leży na środku krawędzi mapy, więc linijki kończą się 1 px przed nią.
+            // Linijki trzymają się krawędzi mapy, a gdy ta wyjdzie poza widok, zostają w viewporcie.
+            // Granica ma 1,5 px i leży na środku krawędzi mapy, więc linijki kończą się 1 px przed nią.
             Vector2 borderGap = Vector2.one / Mathf.Max(0.01f, uiScale);
             Vector2 min = Vector2.Max(viewportMin, mapMin - new Vector2(RulerWidth, RulerHeight) - borderGap);
             Vector2 max = Vector2.Min(viewportMax, mapMax);
@@ -688,7 +687,7 @@ namespace NightSkySimulation.Presentation
             gridVertices.Clear(); gridTriangles.Clear();
             int usedLabels = 0, usedTicks = 0;
             float xEdge = min.y + RulerHeight, yEdge = min.x + RulerWidth;
-            // Half steps give the minor tick marks; only major steps get a grid line and a label.
+            // Połówki kroku to krótkie kreski; linię siatki i opis dostają tylko pełne kroki.
             foreach (double tick in MapScale.Ticks(minX, maxX, step * 0.5d))
             {
                 float value = (float)tick;
@@ -702,7 +701,7 @@ namespace NightSkySimulation.Presentation
                 if (!major) continue;
                 if (value != 0f && minY <= maxY)
                     AddLine(gridVertices, gridTriangles, new Vector2(value, minY), new Vector2(value, maxY), worldPerPixel, 0.02f);
-                // Suppress labels near the corner and unit caption instead of moving them off their grid line.
+                // Opisy przy rogu i przy jednostce pomijamy, zamiast odsuwać je od linii siatki.
                 if (point.x > yEdge + 25f && point.x < max.x - 75f)
                     PlaceRulerLabel(ref usedLabels, tick, new Vector2(point.x, min.y + RulerHeight * 0.5f - 3f),
                         TextAnchor.MiddleCenter);

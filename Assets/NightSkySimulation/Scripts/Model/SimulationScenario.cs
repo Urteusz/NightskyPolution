@@ -10,8 +10,8 @@ namespace NightSkySimulation.Model
         [SerializeField] private string id;
         [SerializeField] private string displayName;
         [Tooltip("Koordynaty w kilometrach")]
-        [SerializeField] private Vector2 positionKm; // Położenie źródła w km.
-        [Range(0f, 1f)] [SerializeField] private float emission = 1f; // f: od wyłączenia do pełnej emisji.
+        [SerializeField] private Vector2 positionKm;
+        [Range(0f, 1f)] [SerializeField] private float emission = 1f; // f: 0 to wyłączone, 1 to pełna emisja.
 
         public string Id => id;
         public string DisplayName => displayName;

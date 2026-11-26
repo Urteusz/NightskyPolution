@@ -38,7 +38,7 @@ namespace NightSkySimulation.Presentation
         private SourceData SelectedSource => SourceCount == 0 ? null
             : SelectedIsCity ? (SourceData)cities[selectedSourceIndex] : zones[selectedSourceIndex - cities.Count];
 
-        // Akcje podpinane raz na włączenie komponentu; RemoveAllListeners w UnbindUi nie rusza akcji ustawionych w Inspectorze.
+        // Podpinane przy włączeniu komponentu. RemoveAllListeners w UnbindUi nie usuwa akcji z Inspectora.
         private void BindUi()
         {
             if (EventSystem.current == null && ownedEventSystem == null)

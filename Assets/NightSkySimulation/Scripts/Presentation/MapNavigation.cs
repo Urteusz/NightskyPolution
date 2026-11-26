@@ -137,7 +137,7 @@ namespace NightSkySimulation.Presentation
             float halfHeight = mapCamera.orthographicSize;
             Rect viewport = mapCamera.pixelRect;
             float halfWidth = halfHeight * viewport.width / Mathf.Max(1f, viewport.height);
-            // Retain the same margins as the full-map view and prevent losing the map by panning.
+            // Te same marginesy co w widoku całej mapy; przesuwaniem nie da się jej zgubić.
             float limitX = Mathf.Max(0f, 95f - halfWidth);
             float limitZ = Mathf.Max(0f, 90f - halfHeight);
             Vector3 position = mapCamera.transform.position;

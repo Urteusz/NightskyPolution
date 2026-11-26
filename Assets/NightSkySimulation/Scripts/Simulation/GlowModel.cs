@@ -5,19 +5,17 @@ using UnityEngine;
 
 namespace NightSkySimulation.Simulation
 {
-    // obliczenia poswiaty w jednym punkcie mapy
+    // Poświata nieba w jednym punkcie mapy.
     public static class GlowModel
     {
-        //siła miasta z populacji i emisji
         public static float CityEmission(CityData city, in GlowModelParameters p) =>
             (city.Population / p.PRef) * city.Emission;
-        //siła strefy z powierzchni i emisji
         public static float ZoneEmission(IndustrialZoneData zone, in GlowModelParameters p) =>
             p.GammaFor(zone.LightingType) * (zone.IlluminatedAreaKm2 / p.ARefKm2) * zone.Emission;
-        // wpływ maleje z odległościa Dla d = 0 mamy K = 1
+        // K(0) = 1, dalej wpływ maleje z odległością.
         public static float Kernel(float distanceSqKm2, in GlowModelParameters p) =>
             Mathf.Pow(1f + distanceSqKm2 / (p.R0Km * p.R0Km), -p.Alpha / 2f);
-        // jedynka to naturalne tło, mniejsze mu oznacza jaśniejsze niebo
+        // Jedynka to naturalne tło; mniejsze μ oznacza jaśniejsze niebo.
         public static float Magnitude(float r, in GlowModelParameters p) =>
             p.Mu0 - 2.5f * Mathf.Log10(1f + r);
         public static GlowSample Evaluate(IReadOnlyList<CityData> cities,
@@ -25,13 +23,12 @@ namespace NightSkySimulation.Simulation
         {
             if (cities == null) throw new ArgumentNullException(nameof(cities));
             if (zones == null) throw new ArgumentNullException(nameof(zones));
-            // osobno sumujemy wpływ miast i stref
             float rm = 0f;
             float rs = 0f;
             for (int i = 0; i < cities.Count; i++)
             {
                 var city = cities[i];
-                // kwad odległości w km kwad potrzebny we wzorze K(d).
+                // Kernel bierze kwadrat odległości, więc obywa się bez pierwiastka.
                 float distanceSqKm2 = (pointKm - city.PositionKm).sqrMagnitude;
                 rm += CityEmission(city, p) * Kernel(distanceSqKm2, p);
             }
@@ -41,10 +38,8 @@ namespace NightSkySimulation.Simulation
                 float distanceSqKm2 = (pointKm - zone.PositionKm).sqrMagnitude;
                 rs += ZoneEmission(zone, p) * Kernel(distanceSqKm2, p);
             }
-            // wspolczynnik kalibracji mnożymy przez gotowe sumy
             rm *= p.C;
             rs *= p.C;
-            // najpierw R = Rm + Rs, potem przeliczenie na mu
             return new GlowSample(rm, rs, Magnitude(rm + rs, p));
         }
         public static GlowSample Evaluate(SimulationScenario scenario, Vector2 pointKm, in GlowModelParameters p)

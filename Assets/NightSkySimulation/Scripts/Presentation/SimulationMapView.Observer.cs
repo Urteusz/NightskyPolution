@@ -42,16 +42,17 @@ namespace NightSkySimulation.Presentation
         private void CloseObserver()
         {
             if (observerCamera == null) return;
-            observerView.SetActive(false);
             observerCamera = null;
             skyDragging = false;
-            mapCamera.enabled = true;
+            // Przy wyjściu z Play Unity niszczy obiekty sceny w dowolnej kolejności, więc kamera mapy może już nie istnieć.
+            if (observerView != null) observerView.SetActive(false);
+            if (mapCamera != null) mapCamera.enabled = true;
             if (hud != null)
             {
                 if (hud.observerHud != null) hud.observerHud.SetActive(false);
                 if (hud.mapCanvas != null) hud.mapCanvas.gameObject.SetActive(true);
             }
-            navigation.SetSourceView(this);
+            if (navigation != null) navigation.SetSourceView(this);
         }
 
         private bool BuildObserverView()

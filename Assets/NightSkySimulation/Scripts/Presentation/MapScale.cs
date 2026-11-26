@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace NightSkySimulation.Presentation
 {
-    // Shared by the grid and rulers; ticks stay anchored to model coordinate zero.
+    // Wspólne dla siatki i linijek; podziałka zawsze trafia w zero układu.
     internal static class MapScale
     {
         public static double ChooseStep(double worldUnitsPerPixel, double uiScale)
