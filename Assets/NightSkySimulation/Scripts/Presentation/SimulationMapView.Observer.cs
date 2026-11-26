@@ -8,28 +8,18 @@ namespace NightSkySimulation.Presentation
 {
     public sealed partial class SimulationMapView
     {
-        private Button openObserver;
         private GameObject observerView;
         private Camera observerCamera;
         private Material skyMaterial;
         private Texture2D skyField;
         private DirectionalSky.Sample[] skySamples;
         private Color[] skyPixels;
-        private Text skyReadout;
         private float skyYaw, skyPitch;
         private float skyPreset = -1f;
         private float uploadedSkyPreset, skyMeanR, skyFieldScale;
         private bool skyDragging, skyPresetChanging, skyFieldDirty;
         private static readonly string[] Compass = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
-
-        private void BuildObserverButton(RectTransform header)
-        {
-            var row = new GameObject("Observer entry", typeof(RectTransform)).GetComponent<RectTransform>();
-            row.SetParent(header, false);
-            StretchText(row, new Vector2(0.77f, 0.19f), new Vector2(0.97f, 0.19f));
-            row.anchoredPosition += new Vector2(0f, 18f);
-            openObserver = ControlButton("Niebo z tego miejsca", row, 0f, 1f, 0f, OpenObserver);
-        }
+        private Text[] skyValues => hud.skyValues;
 
         private void OpenObserver()
         {
@@ -38,7 +28,8 @@ namespace NightSkySimulation.Presentation
 
             navigation.SetSourceView(null);
             mapCamera.enabled = false;
-            canvasRect.gameObject.SetActive(false);
+            hud.mapCanvas.gameObject.SetActive(false);
+            hud.observerHud.SetActive(true);
             observerView.SetActive(true);
             observerCamera = observerView.GetComponentInChildren<Camera>();
             skyPreset = ActivePresetEmission() ?? -1f;
@@ -55,7 +46,11 @@ namespace NightSkySimulation.Presentation
             observerCamera = null;
             skyDragging = false;
             mapCamera.enabled = true;
-            canvasRect.gameObject.SetActive(true);
+            if (hud != null)
+            {
+                if (hud.observerHud != null) hud.observerHud.SetActive(false);
+                if (hud.mapCanvas != null) hud.mapCanvas.gameObject.SetActive(true);
+            }
             navigation.SetSourceView(this);
         }
 
@@ -115,33 +110,7 @@ namespace NightSkySimulation.Presentation
             renderer.sharedMaterial = skyMaterial;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
-            BuildObserverHud();
             return true;
-        }
-
-        private void BuildObserverHud()
-        {
-            var hud = new GameObject("Observer HUD", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-            hud.transform.SetParent(observerView.transform, false);
-            var canvas = hud.GetComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 11;
-            canvas.vertexColorAlwaysGammaSpace = true;
-            var scaler = hud.GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1280, 800);
-            scaler.matchWidthOrHeight = 0.5f;
-            var toolbar = CreatePanel("Observer toolbar", hud.transform, new Color32(17, 21, 30, 235));
-            StretchText(toolbar, new Vector2(0.025f, 0f), new Vector2(0.975f, 0f));
-            toolbar.offsetMin = new Vector2(0f, 16f);
-            toolbar.offsetMax = new Vector2(0f, 119f);
-            toolbar.GetComponent<Image>().raycastTarget = true;
-            skyReadout = ControlText("", toolbar, 5f, 42f, 15, 0.025f, 0.975f);
-            ControlButton("A · 0%", toolbar, 0.025f, 0.15f, 51f, () => ApplySkyPreset(0f));
-            ControlButton("B · 100%", toolbar, 0.16f, 0.285f, 51f, () => ApplySkyPreset(1f));
-            ControlButton("C · 50%", toolbar, 0.295f, 0.42f, 51f, () => ApplySkyPreset(0.5f));
-            ControlButton("Powrót · Esc", toolbar, 0.74f, 0.975f, 51f, CloseObserver);
-            ControlText("Przeciągnij LPM, by się rozejrzeć", toolbar, 49f, 40f, 12, 0.44f, 0.72f);
         }
 
         private void ApplySkyPreset(float emission)
@@ -181,14 +150,18 @@ namespace NightSkySimulation.Presentation
             observerCamera.transform.rotation = Quaternion.Euler(-skyPitch, skyYaw, 0f);
             var point = observerPointKm.Value;
             string heading = Compass[Mathf.RoundToInt(skyYaw / 45f) % Compass.Length];
-            string scenario = skyPreset == 0f ? "A" : skyPreset == 1f ? "B" : skyPreset == 0.5f ? "C" : "własny";
-            skyReadout.text = $"({point.x.ToString("0.0", Polish)}, {point.y.ToString("0.0", Polish)}) km  |  {heading} {skyYaw:0}°"
-                + $"  |  Nad horyzontem {skyPitch:0}°  |  Scenariusz {scenario}"
-                + $"\nŚrednia R półsfery {skyMeanR.ToString("0.###", Polish)}";
-            if (skyPitch < 0f) return;
+            skyValues[0].text = point.x.ToString("0.0", Polish) + "; " + point.y.ToString("0.0", Polish);
+            skyValues[1].text = $"{heading} {skyYaw:0}°";
+            skyValues[2].text = $"{skyPitch:0}°";
+            skyValues[3].text = skyMeanR.ToString("0.###", Polish);
+            if (skyPitch < 0f)
+            {
+                skyValues[4].text = skyValues[5].text = "pod horyzontem";
+                return;
+            }
             float artificial = SampleSkyLuminance();
-            skyReadout.text += $"  |  R w kierunku {artificial.ToString("0.#####", Polish)}"
-                + $"  |  μ {GlowModel.Magnitude(artificial, Glow.Parameters).ToString("0.00", Polish)} mag/arcsec²";
+            skyValues[4].text = artificial.ToString("0.#####", Polish);
+            skyValues[5].text = GlowModel.Magnitude(artificial, Glow.Parameters).ToString("0.00", Polish);
         }
 
         private void UploadSkyField()

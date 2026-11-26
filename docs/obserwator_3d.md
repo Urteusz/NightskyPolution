@@ -29,7 +29,7 @@ Test `CityAt15Km_MatchesReferenceProfileAndRotatesWithCity` porównuje wartości
 ## Odbiór w Unity
 
 1. Wybierz obserwatora pomiędzy miastem a strefą. Otwórz widok i sprawdź, czy łuny wskazują odpowiednie strony kompasu. Spójrz pionowo w górę i porównaj odczyty R i μ z mapą.
-2. Przy nieruchomej kamerze przełącz B, C, A. Odczyty R w kierunku patrzenia i średnia R półsfery dla C powinny wypaść w połowie między A i B, z dokładnością do zaokrąglenia odczytu. Jasność obrazu i magnituda zmieniają się nieliniowo.
+2. Przy nieruchomej kamerze przełącz C, B, A. Odczyty R w kierunku patrzenia i średnia R półsfery dla B powinny wypaść w połowie między A i C, z dokładnością do zaokrąglenia odczytu. Jasność obrazu i magnituda zmieniają się nieliniowo.
 3. Wróć klawiszem Esc. Sprawdź punkt obserwacji, zoom i aktualny scenariusz. Przesuń źródło, otwórz ponownie podgląd i sprawdź nowy kierunek łuny.
 4. Umieść obserwatora w centrum źródła, potem usuń wszystkie źródła. W środku miasta niebo powinno być rozjaśnione dookoła. Po usunięciu źródeł odczyt R i średnia półsfery mają wynosić 0.
 5. W Unity Test Runner uruchom testy Edit Mode, w tym `DirectionalSkyTests`.

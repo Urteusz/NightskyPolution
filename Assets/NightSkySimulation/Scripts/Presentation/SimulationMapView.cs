@@ -19,6 +19,8 @@ namespace NightSkySimulation.Presentation
         [SerializeField] private Material unlitMaterial;
         [SerializeField, Range(0f, 10f), Tooltip("Mnożnik γ do analizy wrażliwości (1 = wartości ze źródeł; typ strefy ustawia się w scenariuszu)")]
         private float gammaScale = 1f;
+        [SerializeField, Tooltip("Interfejs ułożony w scenie (obiekt Simulation UI).")]
+        private SimulationHud hud;
 
         public GlowGrid Glow { get; private set; }
 
@@ -29,13 +31,14 @@ namespace NightSkySimulation.Presentation
         private readonly Color32[] glowPixels = new Color32[GlowGrid.Size * GlowGrid.Size];
         private Texture2D glowTexture;
         private float logAt = -1f;
-        private const float MapViewportHeight = 0.74f;
         private Vector2? observerPointKm;
-        private Text observerReadout;
+        private Text observerReadout => hud.observerReadout;
         private RectTransform observerMarker;
+        private bool uiBound;
+        private readonly Vector3[] mapAreaCorners = new Vector3[4];
         // Display-only colour scale for R (log10), not a model constant.
-        private const float GlowScaleMinR = 0.01f;
-        private const float GlowScaleMaxR = 10f;
+        public const float GlowScaleMinR = 0.01f;
+        public const float GlowScaleMaxR = 10f;
         private static readonly Color32[] GlowStops =
         {
             // First stop is the map ground, so the glow rises out of the night instead of covering it.
@@ -76,10 +79,11 @@ namespace NightSkySimulation.Presentation
         private static readonly Color MarkerColor = new Color32(242, 240, 236, 255);
         private static readonly Color GroundColor = new Color32(18, 18, 18, 255);
         // Header, rulers, tooltips and the camera background share one colour.
-        private static readonly Color PanelColor = new Color32(15, 15, 15, 255);
-        private static readonly Color TextColor = new Color32(237, 235, 231, 255);
-        private static readonly Color MutedTextColor = new Color32(161, 158, 153, 255);
-        private static readonly Color BorderColor = new Color32(42, 42, 42, 255);
+        private static readonly Color PanelColor = UiKit.PanelColor;
+        private static readonly Color TextColor = UiKit.TextColor;
+        private static readonly Color MutedTextColor = UiKit.MutedTextColor;
+        private static readonly Color BorderColor = UiKit.BorderColor;
+        private static readonly Color AccentColor = UiKit.AccentColor;
         private static readonly Color TooltipBorderColor = new Color32(51, 50, 48, 255);
         private static readonly Color LeaderColor = new Color32(107, 104, 100, 255);
         private static readonly Color GridColor = new Color32(94, 91, 87, 255);
@@ -122,6 +126,10 @@ namespace NightSkySimulation.Presentation
                 errors.Add("Kamera mapy wymaga komponentu MapNavigation.");
             if (unlitMaterial == null)
                 errors.Add("Nie przypisano materiału mapy.");
+            if (hud == null)
+                errors.Add("Nie przypisano interfejsu: przeciągnij obiekt Simulation UI do pola Hud.");
+            else
+                errors.AddRange(hud.MissingReferences());
             if (errors.Count > 0)
             {
                 Debug.LogError("Nie można utworzyć mapy:\n" + string.Join("\n", errors), this);
@@ -133,6 +141,7 @@ namespace NightSkySimulation.Presentation
             liveScenario.hideFlags = HideFlags.DontSave;
             selectedSourceIndex = 0;
             lastPresetEmission = null;
+            BindUi();
             Build(resetView: true);
         }
 
@@ -150,19 +159,19 @@ namespace NightSkySimulation.Presentation
                 mapCamera.transform.SetPositionAndRotation(new Vector3(0f, 200f, 0f), Quaternion.Euler(90f, 0f, 0f));
                 mapCamera.clearFlags = CameraClearFlags.SolidColor;
                 mapCamera.backgroundColor = PanelColor;
-                UpdateControlsLayout();
                 mapCamera.nearClipPlane = 0.1f;
                 mapCamera.farClipPlane = 400f;
                 navigation.ResetView();
             }
 
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            BuildCanvas();
+            font = UiKit.DefaultFont;
+            BuildOverlay();
             BuildMap();
             RecomputeGlow();
             RefreshControls(true);
             LogGlow();
             Canvas.ForceUpdateCanvases();
+            UpdateMapViewport();
             UpdateGridAndRulers();
             UpdateLayout();
             navigation.SetSourceView(this);
@@ -196,8 +205,8 @@ namespace NightSkySimulation.Presentation
 
         private void UpdateObserverReadout()
         {
-            if (observerReadout == null) return;
-            openObserver.interactable = observerPointKm.HasValue;
+            if (!uiBound) return;
+            hud.SetInteractable(hud.openObserver, observerPointKm.HasValue);
             if (!observerPointKm.HasValue)
             {
                 observerReadout.text = "Punkt obserwacyjny: kliknij PPM na mapie.\n"
@@ -459,21 +468,13 @@ namespace NightSkySimulation.Presentation
             return vertices;
         }
 
-        private void BuildCanvas()
+        // Linijki i znaczniki zależą od widoku mapy, więc powstają w kodzie, pod całym interfejsem ze sceny.
+        private void BuildOverlay()
         {
-            var go = new GameObject("Map information", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-            go.transform.SetParent(generatedRoot.transform, false);
-            var canvas = go.GetComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 10;
-            // In linear colour space UI vertex colours are stored as 8-bit linear values, which crushes
-            // dark panels (#0F0F0F renders as #0D0D0D) and breaks the match with the camera background.
-            canvas.vertexColorAlwaysGammaSpace = true;
-            var scaler = go.GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1280f, 800f);
-            scaler.matchWidthOrHeight = 0.5f;
-            canvasRect = go.GetComponent<RectTransform>();
+            canvasRect = new GameObject("Map overlay (generated)", typeof(RectTransform)).GetComponent<RectTransform>();
+            canvasRect.SetParent(hud.mapCanvas.transform, false);
+            canvasRect.SetAsFirstSibling();
+            StretchText(canvasRect, Vector2.zero, Vector2.one);
 
             rulers = new GameObject("Coordinate rulers", typeof(RectTransform)).GetComponent<RectTransform>();
             rulers.SetParent(canvasRect, false);
@@ -482,38 +483,6 @@ namespace NightSkySimulation.Presentation
             leftRuler = CreatePanel("Y ruler", rulers, PanelColor);
             xAxisTitle = CreateText("X unit", rulers, "x [km]", TextColor, 11);
             yAxisTitle = CreateText("Y unit", rulers, "y [km]", TextColor, 11);
-
-            var header = CreatePanel("Header", go.transform, PanelColor);
-            StretchText(header, new Vector2(0f, MapViewportHeight), Vector2.one);
-            var headerRect = new GameObject("Title and legend", typeof(RectTransform)).GetComponent<RectTransform>();
-            headerRect.SetParent(header, false);
-            StretchText(headerRect, new Vector2(0f, 0.38f), Vector2.one);
-            var title = CreateText("Title", headerRect, "Sztuczna poświata nieba", TextColor, 24);
-            title.alignment = TextAnchor.MiddleLeft;
-            StretchText(title.rectTransform, new Vector2(0.03f, 0.63f), new Vector2(0.58f, 0.94f));
-            title.resizeTextForBestFit = true; title.resizeTextMinSize = 16; title.resizeTextMaxSize = 24;
-            var legend = CreateText("Legend", headerRect,
-                "<color=#" + ColorUtility.ToHtmlStringRGB(MarkerColor) + ">●</color> Miasto     <color=#"
-                + ColorUtility.ToHtmlStringRGB(MarkerColor) + ">◆</color> Strefa przemysłowo-logistyczna",
-                TextColor, 14);
-            legend.alignment = TextAnchor.MiddleLeft;
-            StretchText(legend.rectTransform, new Vector2(0.03f, 0.43f), new Vector2(0.58f, 0.62f));
-            legend.resizeTextForBestFit = true; legend.resizeTextMinSize = 11; legend.resizeTextMaxSize = 14;
-            var help = CreateText("Navigation help", headerRect,
-                "LPM: źródło lub mapa   |   ŚPM: mapa   |   PPM: punkt   |   Kółko: zoom   |   R: reset",
-                MutedTextColor, 12);
-            help.alignment = TextAnchor.MiddleLeft;
-            StretchText(help.rectTransform, new Vector2(0.03f, 0.04f), new Vector2(0.58f, 0.43f));
-            help.resizeTextForBestFit = true; help.resizeTextMinSize = 9; help.resizeTextMaxSize = 12;
-            BuildGlowLegend(headerRect);
-
-            observerReadout = CreateText("Observer readout", header, "", TextColor, 14);
-            observerReadout.alignment = TextAnchor.MiddleLeft;
-            observerReadout.resizeTextForBestFit = true;
-            observerReadout.resizeTextMinSize = 10;
-            observerReadout.resizeTextMaxSize = 14;
-            StretchText(observerReadout.rectTransform, new Vector2(0.03f, 0.03f), new Vector2(0.75f, 0.36f));
-            BuildObserverButton(header);
 
             observerMarker = new GameObject("Observer marker", typeof(RectTransform)).GetComponent<RectTransform>();
             observerMarker.SetParent(canvasRect, false);
@@ -525,86 +494,41 @@ namespace NightSkySimulation.Presentation
             PlaceRect(CreatePanel("Observer vertical", observerMarker, observerColor), Vector2.zero, new Vector2(2f, 20f));
             observerMarker.gameObject.SetActive(false);
 
-            var divider = CreatePanel("Header divider", header, BorderColor);
-            divider.anchorMin = Vector2.zero;
-            divider.anchorMax = new Vector2(1f, 0f);
-            divider.pivot = new Vector2(0.5f, 0f);
-            divider.sizeDelta = new Vector2(0f, 1f);
-            divider.anchoredPosition = Vector2.zero;
-            BuildControls();
-        }
+            selectedSourceMarker = new GameObject("Selected source", typeof(RectTransform)).GetComponent<RectTransform>();
+            selectedSourceMarker.SetParent(canvasRect, false);
+            PlaceRect(selectedSourceMarker, Vector2.zero, new Vector2(28f, 28f));
+            PlaceRect(CreatePanel("Selection top", selectedSourceMarker, AccentColor), new Vector2(0f, 14f), new Vector2(28f, 2f));
+            PlaceRect(CreatePanel("Selection bottom", selectedSourceMarker, AccentColor), new Vector2(0f, -14f), new Vector2(28f, 2f));
+            PlaceRect(CreatePanel("Selection left", selectedSourceMarker, AccentColor), new Vector2(-14f, 0f), new Vector2(2f, 28f));
+            PlaceRect(CreatePanel("Selection right", selectedSourceMarker, AccentColor), new Vector2(14f, 0f), new Vector2(2f, 28f));
+            selectedSourceMarker.gameObject.SetActive(false);
 
-        private void BuildGlowLegend(RectTransform header)
-        {
-            const float left = 0.62f, right = 0.95f;
-            var caption = CreateText("Glow legend caption", header,
-                "Poświata R (względem naturalnego tła), skala logarytmiczna", TextColor, 12);
-            caption.alignment = TextAnchor.LowerLeft;
-            StretchText(caption.rectTransform, new Vector2(left, 0.64f), new Vector2(0.98f, 0.84f));
-            caption.resizeTextForBestFit = true; caption.resizeTextMinSize = 9; caption.resizeTextMaxSize = 12;
-
-            var texture = new Texture2D(64, 1, TextureFormat.RGBA32, false)
+            var legend = new Texture2D(64, 1, TextureFormat.RGBA32, false)
                 { name = "Glow legend", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
-            for (int x = 0; x < texture.width; x++)
-                texture.SetPixel(x, 0, GlowColor(x / (texture.width - 1f)));
-            texture.Apply(false);
-            ownedResources.Add(texture);
-            var bar = new GameObject("Glow legend", typeof(RectTransform), typeof(CanvasRenderer), typeof(RawImage));
-            bar.transform.SetParent(header, false);
-            var image = bar.GetComponent<RawImage>();
-            image.texture = texture;
-            image.raycastTarget = false;
-            var outline = bar.AddComponent<Outline>();
-            outline.effectColor = BorderColor;
-            outline.effectDistance = new Vector2(1f, -1f);
-            StretchText((RectTransform)bar.transform, new Vector2(left, 0.48f), new Vector2(right, 0.60f));
-
-            int decades = Mathf.RoundToInt(Mathf.Log10(GlowScaleMaxR / GlowScaleMinR));
-            for (int k = 0; k <= decades; k++)
-            {
-                float x = Mathf.Lerp(left, right, k / (float)decades);
-                var mark = CreatePanel("Glow tick mark", header, MutedTextColor);
-                mark.anchorMin = mark.anchorMax = new Vector2(x, 0.48f);
-                mark.pivot = new Vector2(0.5f, 1f);
-                mark.sizeDelta = new Vector2(1f, 5f);
-                mark.anchoredPosition = Vector2.zero;
-                string value = (GlowScaleMinR * Mathf.Pow(10f, k)).ToString("0.##", Polish);
-                var tick = CreateText("Glow tick", header, k == decades ? "≥ " + value : value, MutedTextColor, 11);
-                StretchText(tick.rectTransform, new Vector2(x - 0.04f, 0.26f), new Vector2(x + 0.04f, 0.46f));
-            }
+            for (int x = 0; x < legend.width; x++)
+                legend.SetPixel(x, 0, GlowColor(x / (legend.width - 1f)));
+            legend.Apply(false);
+            ownedResources.Add(legend);
+            hud.glowLegend.texture = legend;
         }
 
-        private static RectTransform CreatePanel(string label, Transform parent, Color color)
+        // Kamera mapy rysuje dokładnie w prostokącie mapArea ze sceny (dla Canvas Overlay świat = piksele ekranu).
+        private void UpdateMapViewport()
         {
-            var go = new GameObject(label, typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(parent, false);
-            var image = go.GetComponent<Image>();
-            image.color = color;
-            image.raycastTarget = false;
-            return go.GetComponent<RectTransform>();
+            hud.mapArea.GetWorldCorners(mapAreaCorners);
+            float width = Screen.width, height = Screen.height;
+            var viewport = Rect.MinMaxRect(mapAreaCorners[0].x / width, mapAreaCorners[0].y / height,
+                mapAreaCorners[2].x / width, mapAreaCorners[2].y / height);
+            if (mapCamera.rect != viewport) mapCamera.rect = viewport;
         }
 
-        private static void StretchText(RectTransform rect, Vector2 min, Vector2 max)
-        {
-            rect.anchorMin = min; rect.anchorMax = max;
-            rect.offsetMin = rect.offsetMax = Vector2.zero;
-        }
+        private static RectTransform CreatePanel(string label, Transform parent, Color color) =>
+            UiKit.CreatePanel(label, parent, color);
 
-        private Text CreateText(string label, Transform parent, string content, Color color, int size)
-        {
-            var go = new GameObject(label, typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var text = go.GetComponent<Text>();
-            text.font = font;
-            text.text = content;
-            text.color = color;
-            text.fontSize = size;
-            text.alignment = TextAnchor.MiddleCenter;
-            text.raycastTarget = false;
-            text.horizontalOverflow = HorizontalWrapMode.Wrap;
-            text.verticalOverflow = VerticalWrapMode.Overflow;
-            return text;
-        }
+        private static void StretchText(RectTransform rect, Vector2 min, Vector2 max) => UiKit.Stretch(rect, min, max);
+
+        private Text CreateText(string label, Transform parent, string content, Color color, int size) =>
+            UiKit.CreateText(label, parent, content, color, size, font);
 
         private MapLabel AddMapLabel(string text, Vector2 position, Color color, Vector2 offset, int fontSize, Vector2 size,
             bool hoverOnly = false, float hitRadius = 0f, bool diamond = false)
@@ -660,7 +584,7 @@ namespace NightSkySimulation.Presentation
                 UpdateObserverView();
                 return;
             }
-            UpdateControlsLayout();
+            UpdateMapViewport();
             UpdateGridAndRulers();
             UpdateObserverSelection();
             UpdateLayout();
@@ -718,7 +642,7 @@ namespace NightSkySimulation.Presentation
         {
             Rect viewport = mapCamera.pixelRect;
             if (gridMesh == null || viewport.width <= 0f || viewport.height <= 0f) return;
-            float uiScale = canvasRect.GetComponent<Canvas>().scaleFactor;
+            float uiScale = hud.mapCanvas.scaleFactor;
             Vector3 center = mapCamera.transform.position;
             if (lastGridViewport == viewport && lastGridPosition == center
                 && lastGridSize == mapCamera.orthographicSize && lastCanvasSize == canvasRect.rect.size
@@ -745,7 +669,9 @@ namespace NightSkySimulation.Presentation
                 MapCoordinates.ToWorld(new Vector2(75f, 75f))));
             // Follow the map border while there is room for the rulers outside it.
             // Once that border leaves the view, keep the rulers inside the viewport.
-            Vector2 min = Vector2.Max(viewportMin, mapMin - new Vector2(RulerWidth, RulerHeight));
+            // Granica ma 1,5 px szerokości i leży na środku krawędzi mapy, więc linijki kończą się 1 px przed nią.
+            Vector2 borderGap = Vector2.one / Mathf.Max(0.01f, uiScale);
+            Vector2 min = Vector2.Max(viewportMin, mapMin - new Vector2(RulerWidth, RulerHeight) - borderGap);
             Vector2 max = Vector2.Min(viewportMax, mapMax);
             bool rulersVisible = max.x - min.x > RulerWidth && max.y - min.y > RulerHeight;
             rulers.gameObject.SetActive(rulersVisible);
@@ -930,6 +856,7 @@ namespace NightSkySimulation.Presentation
         {
             ClearGenerated();
             DestroyLiveScenario();
+            UnbindUi();
             if (ownedEventSystem != null)
             {
                 ownedEventSystem.SetActive(false);
@@ -948,8 +875,6 @@ namespace NightSkySimulation.Presentation
         {
             CloseObserver();
             observerView = null;
-            openObserver = null;
-            skyReadout = null;
             skyMaterial = null;
             skyField = null;
             skySamples = null;
@@ -972,8 +897,13 @@ namespace NightSkySimulation.Presentation
             rulerTicks.Clear();
             gridMesh = axesMesh = borderMesh = null;
             lastGridSize = -1f;
-            canvasRect = null;
-            observerReadout = null;
+            // Interfejs ze sceny zostaje, znika tylko warstwa wygenerowana nad mapą.
+            if (canvasRect != null)
+            {
+                canvasRect.gameObject.SetActive(false);
+                Destroy(canvasRect.gameObject);
+                canvasRect = null;
+            }
             observerMarker = null;
             ClearControlsReferences();
         }

@@ -9,14 +9,8 @@ namespace NightSkySimulation.Presentation
 {
     public sealed partial class SimulationMapView
     {
-        private RectTransform controlsPanel;
         private RectTransform selectedSourceMarker;
         private GameObject ownedEventSystem;
-        private Text sourceTitle, sizeCaption, emissionCaption, scenarioCaption, formError;
-        private InputField xInput, yInput, sizeInput;
-        private Slider xSlider, ySlider, sizeSlider, emissionSlider, lightingSlider;
-        private Button previousSource, nextSource, removeSourceButton;
-        private Text lightingCaption;
         private int selectedSourceIndex;
         private float? lastPresetEmission;
         private MapLabel draggedSource;
@@ -24,204 +18,101 @@ namespace NightSkySimulation.Presentation
         private Vector2 dragOffsetKm;
         private bool sourceMoved;
 
+        private Text sourceTitle => hud.sourceTitle;
+        private Text sizeCaption => hud.sizeCaption;
+        private Text emissionCaption => hud.emissionCaption;
+        private Text lightingCaption => hud.lightingCaption;
+        private Text scenarioCaption => hud.scenarioCaption;
+        private Text formError => hud.formError;
+        private InputField xInput => hud.xInput;
+        private InputField yInput => hud.yInput;
+        private InputField sizeInput => hud.sizeInput;
+        private Slider xSlider => hud.xSlider;
+        private Slider ySlider => hud.ySlider;
+        private Slider sizeSlider => hud.sizeSlider;
+        private Slider emissionSlider => hud.emissionSlider;
+        private Slider lightingSlider => hud.lightingSlider;
+
         private int SourceCount => cities.Count + zones.Count;
         private bool SelectedIsCity => selectedSourceIndex < cities.Count;
         private SourceData SelectedSource => SourceCount == 0 ? null
             : SelectedIsCity ? (SourceData)cities[selectedSourceIndex] : zones[selectedSourceIndex - cities.Count];
 
-        private void BuildControls()
+        // Akcje podpinane raz na włączenie komponentu; RemoveAllListeners w UnbindUi nie rusza akcji ustawionych w Inspectorze.
+        private void BindUi()
         {
-            if (EventSystem.current == null)
+            if (EventSystem.current == null && ownedEventSystem == null)
                 ownedEventSystem = new GameObject("Simulation input", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            hud.sourceTypeChoices.SetActive(false);
+            hud.sourceHint.SetActive(true);
+            hud.observerHud.SetActive(false);
+            hud.mapCanvas.gameObject.SetActive(true);
+            if (uiBound) return;
 
-            controlsPanel = CreatePanel("Scenario controls", canvasRect, PanelColor);
-            controlsPanel.GetComponent<Image>().raycastTarget = true;
-            var scroll = controlsPanel.gameObject.AddComponent<ScrollRect>();
-            var viewport = CreatePanel("Controls viewport", controlsPanel, PanelColor);
-            StretchText(viewport, Vector2.zero, Vector2.one);
-            viewport.offsetMin = new Vector2(14f, 10f);
-            viewport.offsetMax = new Vector2(-14f, -10f);
-            viewport.GetComponent<Image>().raycastTarget = true;
-            viewport.gameObject.AddComponent<RectMask2D>();
-            var content = new GameObject("Controls content", typeof(RectTransform)).GetComponent<RectTransform>();
-            content.SetParent(viewport, false);
-            content.anchorMin = new Vector2(0f, 1f);
-            content.anchorMax = Vector2.one;
-            content.pivot = new Vector2(0.5f, 1f);
-            content.sizeDelta = new Vector2(0f, 788f);
-            scroll.viewport = viewport;
-            scroll.content = content;
-            scroll.horizontal = false;
-            scroll.movementType = ScrollRect.MovementType.Clamped;
-            scroll.scrollSensitivity = 24f;
-
-            ControlText("Scenariusze emisji stref", content, 0f, 27f, 18);
-            ControlButton("A: wyłączone", content, 0f, 0.32f, 36f, () => ApplyPreset(0f));
-            ControlButton("B: pełne", content, 0.34f, 0.66f, 36f, () => ApplyPreset(1f));
-            ControlButton("C: połowa", content, 0.68f, 1f, 36f, () => ApplyPreset(0.5f));
-            scenarioCaption = ControlText("", content, 80f, 48f, 13);
-            ControlText("Edycja źródła", content, 132f, 36f, 16, 0f, 0.34f);
-            var hint = ControlText("Wybierz źródło strzałkami lub kliknij jego znacznik. Przeciągnij znacznik, aby go przesunąć.",
-                content, 172f, 40f, 12);
-            var choices = new GameObject("New source type", typeof(RectTransform)).GetComponent<RectTransform>();
-            choices.SetParent(content, false);
-            ControlRect(choices, 0f, 1f, 172f, 36f);
-            ControlButton("Miasto", choices, 0f, 0.49f, 0f, AddCity);
-            ControlButton("Strefa", choices, 0.51f, 1f, 0f, AddZone);
-            choices.gameObject.SetActive(false);
-            ControlButton("Dodaj źródło", content, 0.36f, 0.67f, 132f, () =>
+            for (int i = 0; i < SimulationHud.PresetEmissions.Length; i++)
             {
-                bool showChoices = !choices.gameObject.activeSelf;
-                choices.gameObject.SetActive(showChoices);
-                hint.gameObject.SetActive(!showChoices);
+                float emission = SimulationHud.PresetEmissions[i];
+                hud.presetButtons[i].onClick.AddListener(() => ApplyPreset(emission));
+                hud.skyPresetButtons[i].onClick.AddListener(() => ApplySkyPreset(emission));
+            }
+            hud.addSource.onClick.AddListener(() =>
+            {
+                bool showChoices = !hud.sourceTypeChoices.activeSelf;
+                hud.sourceTypeChoices.SetActive(showChoices);
+                hud.sourceHint.SetActive(!showChoices);
             });
-            removeSourceButton = ControlButton("Usuń wybrane", content, 0.69f, 1f, 132f, RemoveSelectedSource);
-            removeSourceButton.image.color = new Color32(92, 48, 45, 255);
-            previousSource = ControlButton("<", content, 0f, 0.13f, 216f, () => SelectSource(selectedSourceIndex - 1));
-            nextSource = ControlButton(">", content, 0.87f, 1f, 216f, () => SelectSource(selectedSourceIndex + 1));
-            sourceTitle = ControlText("", content, 216f, 36f, 14, 0.16f, 0.84f);
-            sourceTitle.alignment = TextAnchor.MiddleCenter;
-            sourceTitle.supportRichText = false;
+            hud.addCity.onClick.AddListener(AddCity);
+            hud.addZone.onClick.AddListener(AddZone);
+            hud.removeSource.onClick.AddListener(RemoveSelectedSource);
+            hud.previousSource.onClick.AddListener(() => SelectSource(selectedSourceIndex - 1));
+            hud.nextSource.onClick.AddListener(() => SelectSource(selectedSourceIndex + 1));
+            hud.resetData.onClick.AddListener(Rebuild);
+            hud.openObserver.onClick.AddListener(OpenObserver);
+            hud.closeObserver.onClick.AddListener(CloseObserver);
 
-            ControlText("x [km]: -75 do 75", content, 262f, 24f, 13, 0f, 0.48f);
-            ControlText("y [km]: -75 do 75", content, 262f, 24f, 13, 0.52f, 1f);
-            xInput = ControlInput(content, 0f, 0.48f, 286f);
-            yInput = ControlInput(content, 0.52f, 1f, 286f);
-            xSlider = ControlSlider(content, 0f, 0.48f, 328f, SimulationScenario.MinCoordinateKm, SimulationScenario.MaxCoordinateKm);
-            ySlider = ControlSlider(content, 0.52f, 1f, 328f, SimulationScenario.MinCoordinateKm, SimulationScenario.MaxCoordinateKm);
+            foreach (var input in new[] { xInput, yInput, sizeInput })
+                input.onEndEdit.AddListener(_ => CommitFields());
+            xSlider.minValue = ySlider.minValue = SimulationScenario.MinCoordinateKm;
+            xSlider.maxValue = ySlider.maxValue = SimulationScenario.MaxCoordinateKm;
+            lightingSlider.minValue = 0f;
+            lightingSlider.maxValue = (int)ZoneLightingType.Conventional;
+            lightingSlider.wholeNumbers = true;
             xSlider.onValueChanged.AddListener(value => ChangeCoordinate(value, horizontal: true));
             ySlider.onValueChanged.AddListener(value => ChangeCoordinate(value, horizontal: false));
-
-            sizeCaption = ControlText("", content, 368f, 24f, 13);
-            sizeInput = ControlInput(content, 0f, 0.36f, 394f);
-            sizeSlider = ControlSlider(content, 0.4f, 1f, 398f);
             sizeSlider.onValueChanged.AddListener(ChangeSize);
-
-            emissionCaption = ControlText("", content, 444f, 24f, 13);
-            emissionSlider = ControlSlider(content, 0f, 1f, 474f);
             emissionSlider.onValueChanged.AddListener(ChangeEmission);
-            lightingCaption = ControlText("", content, 514f, 36f, 13);
-            lightingSlider = ControlSlider(content, 0f, 1f, 554f, 0f, (int)ZoneLightingType.Conventional, wholeNumbers: true);
             lightingSlider.onValueChanged.AddListener(ChangeLightingType);
-            formError = ControlText("", content, 592f, 48f, 12);
-            formError.color = new Color32(255, 174, 145, 255);
-            ControlText("Zmiany po Enter lub opuszczeniu pola. Przecinek i kropka są dozwolone.\n"
-                + "Edytujesz kopię na to uruchomienie. Panel można przewijać kółkiem.", content, 648f, 62f, 12);
-            ControlButton("Przywróć dane początkowe", content, 0f, 1f, 720f, Rebuild);
-
-            selectedSourceMarker = new GameObject("Selected source", typeof(RectTransform)).GetComponent<RectTransform>();
-            selectedSourceMarker.SetParent(canvasRect, false);
-            PlaceRect(selectedSourceMarker, Vector2.zero, new Vector2(28f, 28f));
-            var color = new Color32(235, 174, 90, 255);
-            PlaceRect(CreatePanel("Selection top", selectedSourceMarker, color), new Vector2(0f, 14f), new Vector2(28f, 2f));
-            PlaceRect(CreatePanel("Selection bottom", selectedSourceMarker, color), new Vector2(0f, -14f), new Vector2(28f, 2f));
-            PlaceRect(CreatePanel("Selection left", selectedSourceMarker, color), new Vector2(-14f, 0f), new Vector2(2f, 28f));
-            PlaceRect(CreatePanel("Selection right", selectedSourceMarker, color), new Vector2(14f, 0f), new Vector2(2f, 28f));
-            selectedSourceMarker.gameObject.SetActive(false);
-            UpdateControlsLayout();
+            uiBound = true;
         }
 
-        private void UpdateControlsLayout()
+        private void UnbindUi()
         {
-            bool landscape = Screen.width >= Screen.height;
-            Rect viewport = landscape ? new Rect(0f, 0f, 0.72f, MapViewportHeight)
-                : new Rect(0f, 0.36f, 1f, MapViewportHeight - 0.36f);
-            if (mapCamera.rect != viewport) mapCamera.rect = viewport;
-            if (controlsPanel == null) return;
-            StretchText(controlsPanel, landscape ? new Vector2(0.72f, 0f) : Vector2.zero,
-                landscape ? new Vector2(1f, MapViewportHeight) : new Vector2(1f, 0.36f));
-        }
-
-        private static void ControlRect(RectTransform rect, float left, float right, float top, float height)
-        {
-            rect.anchorMin = new Vector2(left, 1f);
-            rect.anchorMax = new Vector2(right, 1f);
-            rect.offsetMin = new Vector2(0f, -top - height);
-            rect.offsetMax = new Vector2(0f, -top);
-        }
-
-        private Text ControlText(string value, Transform parent, float top, float height, int size,
-            float left = 0f, float right = 1f)
-        {
-            var text = CreateText("Control label", parent, value, TextColor, size);
-            text.alignment = TextAnchor.MiddleLeft;
-            text.resizeTextForBestFit = true;
-            text.resizeTextMinSize = 10;
-            text.resizeTextMaxSize = size;
-            ControlRect(text.rectTransform, left, right, top, height);
-            return text;
-        }
-
-        private Button ControlButton(string caption, Transform parent, float left, float right,
-            float top, UnityEngine.Events.UnityAction action)
-        {
-            var rect = CreatePanel("Control button", parent, BorderColor);
-            ControlRect(rect, left, right, top, 36f);
-            rect.GetComponent<Image>().raycastTarget = true;
-            var button = rect.gameObject.AddComponent<Button>();
-            button.targetGraphic = rect.GetComponent<Image>();
-            var text = CreateText("Button caption", rect, caption, TextColor, 13);
-            StretchText(text.rectTransform, new Vector2(0.04f, 0.04f), new Vector2(0.96f, 0.96f));
-            text.resizeTextForBestFit = true;
-            text.resizeTextMinSize = 10;
-            text.resizeTextMaxSize = 13;
-            button.onClick.AddListener(action);
-            return button;
-        }
-
-        private InputField ControlInput(Transform parent, float left, float right, float top)
-        {
-            var rect = CreatePanel("Numeric field", parent, BorderColor);
-            ControlRect(rect, left, right, top, 36f);
-            rect.GetComponent<Image>().raycastTarget = true;
-            var text = CreateText("Field value", rect, "", TextColor, 15);
-            StretchText(text.rectTransform, Vector2.zero, Vector2.one);
-            text.rectTransform.offsetMin = new Vector2(8f, 2f);
-            text.rectTransform.offsetMax = new Vector2(-8f, -2f);
-            text.alignment = TextAnchor.MiddleLeft;
-            text.supportRichText = false;
-            var input = rect.gameObject.AddComponent<InputField>();
-            input.targetGraphic = rect.GetComponent<Image>();
-            input.textComponent = text;
-            input.characterLimit = 16;
-            input.onEndEdit.AddListener(_ => CommitFields());
-            return input;
-        }
-
-        private Slider ControlSlider(Transform parent, float left, float right, float top,
-            float min = 0f, float max = 1f, bool wholeNumbers = false)
-        {
-            var track = CreatePanel("Parameter slider", parent, BorderColor);
-            ControlRect(track, left, right, top, 28f);
-            track.GetComponent<Image>().raycastTarget = true;
-            var handleArea = new GameObject("Handle area", typeof(RectTransform)).GetComponent<RectTransform>();
-            handleArea.SetParent(track, false);
-            StretchText(handleArea, Vector2.zero, Vector2.one);
-            handleArea.offsetMin = new Vector2(8f, 0f);
-            handleArea.offsetMax = new Vector2(-8f, 0f);
-            var handle = CreatePanel("Slider handle", handleArea, TextColor);
-            handle.sizeDelta = new Vector2(16f, 0f);
-            handle.GetComponent<Image>().raycastTarget = true;
-            var slider = track.gameObject.AddComponent<Slider>();
-            slider.targetGraphic = handle.GetComponent<Image>();
-            slider.handleRect = handle;
-            slider.minValue = min;
-            slider.maxValue = max;
-            slider.wholeNumbers = wholeNumbers;
-            return slider;
+            if (!uiBound) return;
+            uiBound = false;
+            if (hud == null) return;
+            foreach (var button in hud.GetComponentsInChildren<Button>(true)) button.onClick.RemoveAllListeners();
+            foreach (var input in hud.GetComponentsInChildren<InputField>(true)) input.onEndEdit.RemoveAllListeners();
+            foreach (var slider in hud.GetComponentsInChildren<Slider>(true)) slider.onValueChanged.RemoveAllListeners();
         }
 
         private void RefreshControls(bool force = false)
         {
-            if (sourceTitle == null) return;
+            if (!uiBound) return;
             selectedSourceIndex = SourceCount == 0 ? 0 : Mathf.Clamp(selectedSourceIndex, 0, SourceCount - 1);
             var source = SelectedSource;
             bool hasSource = source != null;
-            previousSource.interactable = nextSource.interactable = SourceCount > 1;
-            xInput.interactable = yInput.interactable = sizeInput.interactable = hasSource;
-            xSlider.interactable = ySlider.interactable = sizeSlider.interactable = emissionSlider.interactable = hasSource;
-            lightingSlider.interactable = source is IndustrialZoneData;
-            removeSourceButton.interactable = hasSource;
+            hud.SetInteractable(hud.previousSource, SourceCount > 1);
+            hud.SetInteractable(hud.nextSource, SourceCount > 1);
+            hud.SetInteractable(xInput, hasSource);
+            hud.SetInteractable(yInput, hasSource);
+            hud.SetInteractable(sizeInput, hasSource);
+            hud.SetInteractable(xSlider, hasSource);
+            hud.SetInteractable(ySlider, hasSource);
+            hud.SetInteractable(sizeSlider, hasSource);
+            hud.SetInteractable(emissionSlider, hasSource);
+            hud.SetInteractable(hud.removeSource, hasSource);
+            hud.SetInteractable(lightingSlider, source is IndustrialZoneData);
+            hud.ShowActivePreset(ActivePresetEmission());
             sourceTitle.text = hasSource ? (SelectedIsCity ? "Miasto: " : "Strefa: ") + source.DisplayName : "Brak źródeł";
             sizeCaption.text = hasSource && SelectedIsCity ? "Populacja [osoby]: 5 000-200 000" : "Powierzchnia [km²]: 0,05-5";
             emissionCaption.text = "Emisja f: " + (hasSource ? source.Emission.ToString("0.###", Polish) : "-");
@@ -240,8 +131,8 @@ namespace NightSkySimulation.Presentation
             switch (ActivePresetEmission())
             {
                 case 0f: preset = "A: strefy wyłączone (f = 0)"; break;
-                case 1f: preset = "B: pełna emisja stref (f = 1)"; break;
-                case 0.5f: preset = "C: połowa emisji stref (f = 0,5)"; break;
+                case 0.5f: preset = "B: połowa emisji stref (f = 0,5)"; break;
+                case 1f: preset = "C: pełna emisja stref (f = 1)"; break;
                 default: preset = zones.Count == 0 ? "Brak stref" : "Własne ustawienia"; break;
             }
             scenarioCaption.text = preset + "\nSkala R jest stała: 0,01-10. Miasta bez zmian przy A/B/C.";
@@ -286,7 +177,7 @@ namespace NightSkySimulation.Presentation
 
         private void CommitFields()
         {
-            if (Glow == null || xInput == null) return;
+            if (Glow == null || !uiBound) return;
             if (SelectedSource == null) return;
             // Osobne parsowanie pozwala odrzucić edycję bez zmiany żadnego pola modelu.
             if (!TryNumber(xInput.text, out float x) || !TryNumber(yInput.text, out float y))
@@ -435,7 +326,7 @@ namespace NightSkySimulation.Presentation
 
         private void UpdateSelectedSourceMarker()
         {
-            if (selectedSourceMarker == null || sourceTitle == null) return;
+            if (selectedSourceMarker == null) return;
             var source = SelectedSource;
             if (source == null)
             {
@@ -451,11 +342,7 @@ namespace NightSkySimulation.Presentation
 
         private void ClearControlsReferences()
         {
-            controlsPanel = selectedSourceMarker = null;
-            sourceTitle = sizeCaption = emissionCaption = scenarioCaption = formError = lightingCaption = null;
-            xInput = yInput = sizeInput = null;
-            previousSource = nextSource = removeSourceButton = null;
-            xSlider = ySlider = sizeSlider = emissionSlider = lightingSlider = null;
+            selectedSourceMarker = null;
             draggedSource = null;
         }
     }
