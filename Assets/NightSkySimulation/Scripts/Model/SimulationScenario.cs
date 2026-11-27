@@ -59,17 +59,23 @@ namespace NightSkySimulation.Model
         [InspectorName("Typ oświetlenia")]
         [Tooltip("Typ określa bazowy współczynnik gamma emisji strefy.")]
         [SerializeField] private ZoneLightingType lightingType = ZoneLightingType.IndustrialAverage;
+        [InspectorName("Rodzaj lamp")]
+        [Tooltip("Widmo światła strefy. Zmienia barwę łuny w widoku nieba, nie zmienia R na mapie.")]
+        [SerializeField] private LampSpectrum lampSpectrum = LampSpectrum.HighPressureSodium;
         public float IlluminatedAreaKm2 => illuminatedAreaKm2;
         public ZoneLightingType LightingType => lightingType;
+        public LampSpectrum LampSpectrum => lampSpectrum;
 
         public IndustrialZoneData() { }
 
         public IndustrialZoneData(string id, string displayName, Vector2 positionKm, float emission,
-            float illuminatedAreaKm2, ZoneLightingType lightingType = ZoneLightingType.IndustrialAverage)
+            float illuminatedAreaKm2, ZoneLightingType lightingType = ZoneLightingType.IndustrialAverage,
+            LampSpectrum lampSpectrum = LampSpectrum.HighPressureSodium)
             : base(id, displayName, positionKm, emission)
         {
             this.illuminatedAreaKm2 = illuminatedAreaKm2;
             this.lightingType = lightingType;
+            this.lampSpectrum = lampSpectrum;
         }
     }
 
@@ -96,15 +102,18 @@ namespace NightSkySimulation.Model
             return true;
         }
 
+        /// <summary>Bez lampSpectrum strefa zachowuje swój rodzaj lamp.</summary>
         public bool TryUpdateZone(int index, Vector2 positionKm, float emission,
-            float areaKm2, ZoneLightingType lightingType)
+            float areaKm2, ZoneLightingType lightingType, LampSpectrum? lampSpectrum = null)
         {
             if (index < 0 || index >= zones.Count || zones[index] == null
                 || !ValidPosition(positionKm) || !InRange(emission, 0f, 1f)
                 || !InRange(areaKm2, IndustrialZoneData.MinAreaKm2, IndustrialZoneData.MaxAreaKm2)
-                || !Enum.IsDefined(typeof(ZoneLightingType), lightingType)) return false;
+                || !Enum.IsDefined(typeof(ZoneLightingType), lightingType)
+                || lampSpectrum.HasValue && !Enum.IsDefined(typeof(LampSpectrum), lampSpectrum.Value)) return false;
             var zone = zones[index];
-            zones[index] = new IndustrialZoneData(zone.Id, zone.DisplayName, positionKm, emission, areaKm2, lightingType);
+            zones[index] = new IndustrialZoneData(zone.Id, zone.DisplayName, positionKm, emission, areaKm2, lightingType,
+                lampSpectrum ?? zone.LampSpectrum);
             return true;
         }
 
@@ -158,7 +167,7 @@ namespace NightSkySimulation.Model
             {
                 var zone = zones[i];
                 zones[i] = new IndustrialZoneData(zone.Id, zone.DisplayName, zone.PositionKm,
-                    emission, zone.IlluminatedAreaKm2, zone.LightingType);
+                    emission, zone.IlluminatedAreaKm2, zone.LightingType, zone.LampSpectrum);
             }
             return true;
         }

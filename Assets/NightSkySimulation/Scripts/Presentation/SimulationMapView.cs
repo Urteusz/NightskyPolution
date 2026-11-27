@@ -287,9 +287,11 @@ namespace NightSkySimulation.Presentation
                 .Append(" km, y: ").Append(source.PositionKm.y.ToString("0.##", Polish)).Append(" km");
             if (!label.IsCity)
             {
-                var lighting = ((IndustrialZoneData)source).LightingType;
+                var zone = (IndustrialZoneData)source;
+                var lighting = zone.LightingType;
                 text.Append("\nTyp: ").Append(LightingTypeName(lighting)).Append(" (γ = ")
-                    .Append(GlowModelParameters.BaseGamma(lighting).ToString("0.###", Polish)).Append(')');
+                    .Append(GlowModelParameters.BaseGamma(lighting).ToString("0.###", Polish)).Append(')')
+                    .Append("\nLampy: ").Append(LampName(zone.LampSpectrum));
             }
             var s = GlowModel.Evaluate(cities, zones, source.PositionKm, p);
             text.Append("\nR = ").Append(s.R.ToString("0.###", Polish))
@@ -375,6 +377,9 @@ namespace NightSkySimulation.Presentation
                 .Append(", udział stref = ").Append(s.ZoneSharePercent.ToString("0.#", Polish)).Append('%');
         }
 
+        private static string LampName(LampSpectrum lamp) =>
+            lamp == LampSpectrum.Led4100K ? "LED 4100 K" : "sód wysokoprężny";
+
         private static string LightingTypeName(ZoneLightingType type)
         {
             switch (type)
@@ -445,8 +450,8 @@ namespace NightSkySimulation.Presentation
                 triangles, outline);
             rim.transform.SetParent(marker.transform, true);
             // Tekst wpisuje RecomputeGlow, razem z R i μ w miejscu źródła.
-            var label = AddMapLabel("", source.PositionKm, TextColor, new Vector2(0f, isCity ? 62f : 72f), 13,
-                new Vector2(300f, isCity ? 100f : 118f), true, radius, !isCity);
+            var label = AddMapLabel("", source.PositionKm, TextColor, new Vector2(0f, isCity ? 62f : 82f), 13,
+                new Vector2(300f, isCity ? 100f : 136f), true, radius, !isCity);
             label.IsCity = isCity;
             label.SourceIndex = index;
             label.Marker = marker.transform;

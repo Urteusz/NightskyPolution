@@ -76,5 +76,24 @@ namespace NightSkySimulation.Tests.EditMode
             foreach (var sample in field) Assert.AreEqual(Vector3.zero, sample.Xyz(-1f));
             Assert.AreEqual(0f, DirectionalSky.MeanLuminance(field, -1f));
         }
+
+        [Test]
+        public void ZoneLampChangesColourButNotZenithR()
+        {
+            Assert.IsTrue(scenario.TryAddZone(new Vector2(10f, 0f), 1f));
+            DirectionalSky.Fill(scenario, Vector2.zero, Parameters, field);
+            Vector3 sodium = field[field.Length - 1].Xyz(1f);
+
+            var zone = scenario.Zones[0];
+            Assert.IsTrue(scenario.TryUpdateZone(0, zone.PositionKm, zone.Emission, zone.IlluminatedAreaKm2,
+                zone.LightingType, LampSpectrum.Led4100K));
+            Assert.AreEqual(LampSpectrum.Led4100K, scenario.Zones[0].LampSpectrum);
+            DirectionalSky.Fill(scenario, Vector2.zero, Parameters, field);
+            Vector3 led = field[field.Length - 1].Xyz(1f);
+
+            Assert.AreEqual(GlowModel.Evaluate(scenario, Vector2.zero, Parameters).Rs, led.y, 0.0001f);
+            Assert.AreEqual(sodium.y, led.y, 0.0001f);
+            Assert.Greater(led.z / led.y, 3f * sodium.z / sodium.y);
+        }
     }
 }

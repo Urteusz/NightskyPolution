@@ -69,6 +69,7 @@ namespace NightSkySimulation.Presentation
             hud.resetData.onClick.AddListener(Rebuild);
             hud.openObserver.onClick.AddListener(OpenObserver);
             hud.closeObserver.onClick.AddListener(CloseObserver);
+            if (hud.lampButton != null) hud.lampButton.onClick.AddListener(ToggleLampSpectrum);
 
             foreach (var input in new[] { xInput, yInput, sizeInput })
                 input.onEndEdit.AddListener(_ => CommitFields());
@@ -127,6 +128,13 @@ namespace NightSkySimulation.Presentation
             var zone = source as IndustrialZoneData;
             lightingSlider.SetValueWithoutNotify(zone != null ? (int)zone.LightingType : 0f);
             lightingCaption.text = zone != null ? "Typ: " + LightingTypeName(zone.LightingType) : "Typ oświetlenia dotyczy stref";
+            if (hud.lampButton != null)
+            {
+                hud.SetInteractable(hud.lampButton, zone != null);
+                var lampCaption = hud.lampButton.GetComponentInChildren<Text>(true);
+                if (lampCaption != null)
+                    lampCaption.text = "Lampy: " + (zone != null ? LampName(zone.LampSpectrum) : "tylko strefy");
+            }
             string preset;
             switch (ActivePresetEmission())
             {
@@ -230,8 +238,16 @@ namespace NightSkySimulation.Presentation
                 TryUpdateSelectedSource(positionKm: point);
         }
 
+        private void ToggleLampSpectrum()
+        {
+            if (SelectedSource is IndustrialZoneData zone)
+                TryUpdateSelectedSource(lampSpectrum: zone.LampSpectrum == LampSpectrum.Led4100K
+                    ? LampSpectrum.HighPressureSodium : LampSpectrum.Led4100K);
+        }
+
         private bool TryUpdateSelectedSource(Vector2? positionKm = null, float? emission = null,
-            int? population = null, float? areaKm2 = null, ZoneLightingType? lightingType = null)
+            int? population = null, float? areaKm2 = null, ZoneLightingType? lightingType = null,
+            LampSpectrum? lampSpectrum = null)
         {
             bool changed;
             if (SelectedSource is CityData city)
@@ -239,7 +255,8 @@ namespace NightSkySimulation.Presentation
                     emission ?? city.Emission, population ?? city.Population);
             else if (SelectedSource is IndustrialZoneData zone)
                 changed = liveScenario.TryUpdateZone(selectedSourceIndex - cities.Count, positionKm ?? zone.PositionKm,
-                    emission ?? zone.Emission, areaKm2 ?? zone.IlluminatedAreaKm2, lightingType ?? zone.LightingType);
+                    emission ?? zone.Emission, areaKm2 ?? zone.IlluminatedAreaKm2, lightingType ?? zone.LightingType,
+                    lampSpectrum);
             else return false;
 
             if (!changed) return false;

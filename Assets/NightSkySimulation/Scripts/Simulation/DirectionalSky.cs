@@ -16,8 +16,13 @@ namespace NightSkySimulation.Simulation
         private static readonly float[] AirMassRows = BuildAirMassRows();
         private static readonly double[] SolidAngleRowFractions = BuildSolidAngleRowFractions();
         private static readonly Vector2[] Bearings = BuildBearings();
-        private static readonly SpectralBand[] CityBands = BuildBands(LampSpectralBands.LedB3);
-        private static readonly SpectralBand[] ZoneBands = BuildBands(LampSpectralBands.HighPressureSodium);
+        private static readonly SpectralBand[] LedBands = BuildBands(LampSpectralBands.LedB3);
+        private static readonly SpectralBand[] SodiumBands = BuildBands(LampSpectralBands.HighPressureSodium);
+        // Miasta mają zawsze LED; strefy biorą widmo z własnego pola LampSpectrum.
+        private static readonly SpectralBand[] CityBands = LedBands;
+
+        private static SpectralBand[] BandsFor(LampSpectrum lamp) =>
+            lamp == LampSpectrum.Led4100K ? LedBands : SodiumBands;
 
         public struct Sample
         {
@@ -39,7 +44,7 @@ namespace NightSkySimulation.Simulation
                 float radiusKm = Mathf.Sqrt(city.Population / (3000f * Mathf.PI));
                 Vector2 offset = city.PositionKm - observerKm;
                 float r = p.C * GlowModel.CityEmission(city, p) * GlowModel.Kernel(offset.sqrMagnitude, p);
-                AddSource(patches, offset, radiusKm, r, null);
+                AddSource(patches, offset, radiusKm, r, null, CityBands);
             }
             foreach (var zone in scenario.Zones)
             {
@@ -47,15 +52,15 @@ namespace NightSkySimulation.Simulation
                 Vector2 offset = zone.PositionKm - observerKm;
                 float fullR = p.C * p.GammaFor(zone.LightingType) * (zone.IlluminatedAreaKm2 / p.ARefKm2)
                     * GlowModel.Kernel(offset.sqrMagnitude, p);
-                AddSource(patches, offset, radiusKm, fullR, zone.Emission);
+                AddSource(patches, offset, radiusKm, fullR, zone.Emission, BandsFor(zone.LampSpectrum));
             }
 
-            int maxBands = Mathf.Max(CityBands.Length, ZoneBands.Length);
+            int maxBands = Mathf.Max(LedBands.Length, SodiumBands.Length);
             var opticalDepths = new float[maxBands];
             var rowWeights = new Vector3[maxBands];
             foreach (var patch in patches)
             {
-                var bands = patch.ZoneEmission.HasValue ? ZoneBands : CityBands;
+                var bands = patch.Bands;
                 float zenithY = 0f;
                 for (int b = 0; b < bands.Length; b++)
                 {
@@ -109,12 +114,13 @@ namespace NightSkySimulation.Simulation
             return (float)(sum / Width);
         }
 
-        private static void AddSource(List<Patch> patches, Vector2 offset, float radiusKm, float zenithR, float? zoneEmission)
+        private static void AddSource(List<Patch> patches, Vector2 offset, float radiusKm, float zenithR, float? zoneEmission,
+            SpectralBand[] bands)
         {
             if (zenithR == 0f) return;
             float distanceKm = offset.magnitude;
             float centerWeight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(radiusKm, radiusKm * 3f, distanceKm));
-            if (centerWeight > 0f) patches.Add(new Patch(offset, zenithR * centerWeight, zoneEmission));
+            if (centerWeight > 0f) patches.Add(new Patch(offset, zenithR * centerWeight, zoneEmission, bands));
             if (centerWeight >= 1f) return;
 
             const int count = 8;
@@ -123,7 +129,7 @@ namespace NightSkySimulation.Simulation
             for (int i = 0; i < count; i++)
             {
                 Vector2 position = offset + Bearings[i * Width / count] * sampleRadius;
-                patches.Add(new Patch(position, sampleR, zoneEmission));
+                patches.Add(new Patch(position, sampleR, zoneEmission, bands));
             }
         }
 
@@ -133,9 +139,11 @@ namespace NightSkySimulation.Simulation
             public readonly float DistanceKm;
             public readonly float ZenithR;
             public readonly float? ZoneEmission;
+            public readonly SpectralBand[] Bands;
 
-            public Patch(Vector2 offset, float zenithR, float? zoneEmission)
+            public Patch(Vector2 offset, float zenithR, float? zoneEmission, SpectralBand[] bands)
             {
+                Bands = bands;
                 float distanceKm = offset.magnitude;
                 float bearingWeight = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(distanceKm / 0.2f));
                 Bearing = distanceKm > 0f ? offset / distanceKm * bearingWeight : Vector2.zero;

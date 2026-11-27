@@ -50,6 +50,8 @@ namespace NightSkySimulation.Presentation
         public Slider emissionSlider;
         public Text lightingCaption;
         public Slider lightingSlider;
+        [Tooltip("Opcjonalny przycisk przełączający lampy strefy (sód / LED). Podpis ustawia kod.")]
+        public Button lampButton;
         public Text formError;
         public Button resetData;
 
