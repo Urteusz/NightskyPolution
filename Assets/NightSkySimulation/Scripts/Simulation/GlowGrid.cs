@@ -5,7 +5,6 @@ using UnityEngine;
 
 namespace NightSkySimulation.Simulation
 {
-    /// <summary>Model poświaty policzony na siatce 151 × 151; indeks j * Size + i.</summary>
     public sealed class GlowGrid
     {
         public const int Size = 151;

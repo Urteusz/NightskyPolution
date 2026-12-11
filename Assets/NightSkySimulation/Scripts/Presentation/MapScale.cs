@@ -3,7 +3,6 @@ using System.Collections.Generic;
 
 namespace NightSkySimulation.Presentation
 {
-    // Wspólne dla siatki i linijek; podziałka zawsze trafia w zero układu.
     internal static class MapScale
     {
         public static double ChooseStep(double worldUnitsPerPixel, double uiScale)

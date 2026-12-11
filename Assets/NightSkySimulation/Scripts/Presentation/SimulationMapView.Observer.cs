@@ -44,7 +44,7 @@ namespace NightSkySimulation.Presentation
             if (observerCamera == null) return;
             observerCamera = null;
             skyDragging = false;
-            // Przy wyjściu z Play Unity niszczy obiekty sceny w dowolnej kolejności, więc kamera mapy może już nie istnieć.
+            // Unity may destroy the map camera before this component during teardown.
             if (observerView != null) observerView.SetActive(false);
             if (mapCamera != null) mapCamera.enabled = true;
             if (hud != null)
@@ -67,7 +67,7 @@ namespace NightSkySimulation.Presentation
             observerView = new GameObject("Ground observer");
             observerView.SetActive(false);
             observerView.transform.SetParent(generatedRoot.transform, false);
-            // Osobna przestrzeń renderowania. Kierunki nadal wynikają z osi X/Z mapy.
+            // The observer uses a separate render space with bearings aligned to the map axes.
             observerView.transform.position = Vector3.down * 1000f;
             var camera = new GameObject("Observer camera", typeof(Camera)).GetComponent<Camera>();
             camera.transform.SetParent(observerView.transform, false);
@@ -174,7 +174,7 @@ namespace NightSkySimulation.Presentation
                 skyPixels[i] = new Color(xyz.x, xyz.y, xyz.z, 0f);
                 peak = Mathf.Max(peak, Mathf.Max(xyz.x, Mathf.Max(xyz.y, xyz.z)));
             }
-            // Wspólny mnożnik zachowuje liniową interpolację XYZ w teksturze RGBAHalf.
+            // Use a shared scale to preserve linear XYZ interpolation in RGBAHalf.
             skyFieldScale = Mathf.Max(1f, peak / 32768f);
             if (skyFieldScale > 1f)
             {

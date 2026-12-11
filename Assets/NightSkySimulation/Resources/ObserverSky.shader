@@ -49,10 +49,10 @@ Shader "NightSkySimulation/ObserverSky"
                 float3 rgb = mul(xyzToRgb, xyz);
                 float y = xyz.y;
                 float lowest = min(rgb.r, min(rgb.g, rgb.b));
-                // Przesunięcie ku neutralnemu RGB zachowuje Y przy ujemnym kanale.
+                // Shift toward neutral RGB to preserve luminance when a channel is negative.
                 rgb = lerp(y.xxx, rgb, y / (y - min(lowest, 0.0)));
 
-                // Y = 1 (ciemne niebo) odpowiada 0.004 liniowej bieli ekranu.
+                // Map the natural background (Y = 1) to 0.4% of linear display white.
                 float logY = log2(1.0 + y);
                 float displayY = logY / (249.0 + logY);
                 return max(rgb * (displayY / y), 0.0);
@@ -74,7 +74,6 @@ Shader "NightSkySimulation/ObserverSky"
                 float starVisibility = exp(-0.12 * pollution.y) * smoothstep(0.0, 0.095, elevation);
                 sky += float3(0.72, 0.82, 1.0) * star * starVisibility * 0.38;
 
-                // Sylwetki terenu w stałym azymucie dają punkt odniesienia dla wysokości łuny.
                 float ridge = 0.012 + 0.009 * sin(3.0 * azimuth + 1.3)
                     + 0.007 * sin(7.0 * azimuth - 0.8) + 0.003 * sin(13.0 * azimuth + 2.4);
                 float foreground = -0.021 + 0.009 * sin(5.0 * azimuth) + 0.004 * sin(19.0 * azimuth);

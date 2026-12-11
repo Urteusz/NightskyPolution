@@ -38,7 +38,7 @@ namespace NightSkySimulation.Presentation
         private SourceData SelectedSource => SourceCount == 0 ? null
             : SelectedIsCity ? (SourceData)cities[selectedSourceIndex] : zones[selectedSourceIndex - cities.Count];
 
-        // Podpinane przy włączeniu komponentu. RemoveAllListeners w UnbindUi nie usuwa akcji z Inspectora.
+        // Unbinding removes runtime listeners while preserving Inspector bindings.
         private void BindUi()
         {
             if (EventSystem.current == null && ownedEventSystem == null)
@@ -187,7 +187,6 @@ namespace NightSkySimulation.Presentation
         {
             if (Glow == null || !uiBound) return;
             if (SelectedSource == null) return;
-            // Osobne parsowanie pozwala odrzucić edycję bez zmiany żadnego pola modelu.
             if (!TryNumber(xInput.text, out float x) || !TryNumber(yInput.text, out float y))
             {
                 formError.text = "Podaj poprawne współrzędne liczbowe.";

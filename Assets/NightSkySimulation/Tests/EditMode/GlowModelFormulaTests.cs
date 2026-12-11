@@ -55,7 +55,7 @@ namespace NightSkySimulation.Tests.EditMode
 
         [Test]
         public void Magnitude_GarstangTableIII() =>
-            // Garstang 1986, tabela III: jasność całkowita 836, naturalna 56.
+            // Garstang (1986), Table III: total brightness 836, natural background 56.
             Assert.AreEqual(19.07f, GlowModel.Magnitude(836f / 56f - 1f, P), 0.01f);
 
         [Test]

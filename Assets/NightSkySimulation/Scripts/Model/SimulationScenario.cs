@@ -11,7 +11,7 @@ namespace NightSkySimulation.Model
         [SerializeField] private string displayName;
         [Tooltip("Koordynaty w kilometrach")]
         [SerializeField] private Vector2 positionKm;
-        [Range(0f, 1f)] [SerializeField] private float emission = 1f; // f: 0 to wyłączone, 1 to pełna emisja.
+        [Range(0f, 1f)] [SerializeField] private float emission = 1f;
 
         public string Id => id;
         public string DisplayName => displayName;
@@ -82,7 +82,6 @@ namespace NightSkySimulation.Model
     [CreateAssetMenu(menuName = "Night Sky/Simulation Scenario", fileName = "Scenario")]
     public sealed class SimulationScenario : ScriptableObject
     {
-        // Mapa 150 x 150 km.
         public const float MinCoordinateKm = -75f;
         public const float MaxCoordinateKm = 75f;
         public const float MapSizeKm = MaxCoordinateKm - MinCoordinateKm;
@@ -102,7 +101,6 @@ namespace NightSkySimulation.Model
             return true;
         }
 
-        /// <summary>Bez lampSpectrum strefa zachowuje swój rodzaj lamp.</summary>
         public bool TryUpdateZone(int index, Vector2 positionKm, float emission,
             float areaKm2, ZoneLightingType lightingType, LampSpectrum? lampSpectrum = null)
         {
@@ -159,7 +157,6 @@ namespace NightSkySimulation.Model
             return true;
         }
 
-        // Scenariusze A/B/C zmieniają tylko emisję stref, bez ruszania geometrii i miast.
         public bool TrySetZoneEmission(float emission)
         {
             if (!InRange(emission, 0f, 1f) || zones.Exists(zone => zone == null)) return false;

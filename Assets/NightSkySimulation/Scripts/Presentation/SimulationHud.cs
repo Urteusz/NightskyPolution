@@ -4,10 +4,7 @@ using UnityEngine.UI;
 
 namespace NightSkySimulation.Presentation
 {
-    /// <summary>
-    /// Interfejs ułożony w scenie. Wygląd i położenie ustawia się w edytorze;
-    /// SimulationMapView tylko podpina akcje i wpisuje wartości.
-    /// </summary>
+    // The scene defines the HUD layout. SimulationMapView binds its controls.
     [DisallowMultipleComponent]
     public sealed class SimulationHud : MonoBehaviour
     {
@@ -70,7 +67,6 @@ namespace NightSkySimulation.Presentation
         public Color disabledText = UiKit.DisabledTextColor;
         public Color disabledSliderFill = UiKit.BorderColor;
 
-        // Kolory ustawione w scenie, zapamiętane przy pierwszej zmianie stanu.
         private readonly Dictionary<Graphic, Color> baseColors = new Dictionary<Graphic, Color>();
         private readonly Dictionary<Button, ColorBlock> baseBlocks = new Dictionary<Button, ColorBlock>();
 
@@ -127,7 +123,6 @@ namespace NightSkySimulation.Presentation
             }
         }
 
-        /// <summary>Wyłączona kontrolka gasi też tekst i wypełnienie suwaka, nie tylko tło.</summary>
         public void SetInteractable(Selectable control, bool on)
         {
             if (control.interactable == on) return;

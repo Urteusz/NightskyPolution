@@ -3,7 +3,6 @@ using UnityEngine.UI;
 
 namespace NightSkySimulation.Presentation
 {
-    /// <summary>Paleta i proste fabryki uGUI, wspólne dla mapy w czasie gry i kreatora interfejsu w edytorze.</summary>
     public static class UiKit
     {
         public static readonly Color PanelColor = new Color32(15, 15, 15, 255);
@@ -19,7 +18,6 @@ namespace NightSkySimulation.Presentation
         public static readonly Color FieldHoverColor = new Color32(20, 20, 20, 255);
         public static readonly Color FieldBorderColor = new Color32(64, 62, 59, 255);
         public static readonly Color SliderFillColor = new Color32(143, 139, 133, 255);
-        // Jedyny akcent interfejsu: aktywny scenariusz i zaznaczone źródło (kolor ze skali poświaty).
         public static readonly Color AccentColor = new Color32(235, 174, 90, 255);
         public static readonly Color AccentHoverColor = new Color32(245, 192, 118, 255);
         public static readonly Color AccentTextColor = new Color32(20, 18, 15, 255);
@@ -30,7 +28,6 @@ namespace NightSkySimulation.Presentation
 
         public static Font DefaultFont => Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
-        // Obraz ma kolor biały, więc ColorBlock wyznacza wypełnienie w każdym stanie, także przy fokusie z klawiatury.
         public static ColorBlock Fills(Color normal, Color hover, Color pressed, Color? disabled = null) => new ColorBlock
         {
             normalColor = normal,
@@ -81,7 +78,6 @@ namespace NightSkySimulation.Presentation
             rect.sizeDelta = size;
         }
 
-        /// <summary>Pas o stałej wysokości, liczony od górnej krawędzi rodzica; szerokość w ułamkach rodzica.</summary>
         public static void TopRow(RectTransform rect, float left, float right, float top, float height)
         {
             rect.anchorMin = new Vector2(left, 1f);

@@ -18,7 +18,6 @@ namespace NightSkySimulation.Simulation
         private static readonly Vector2[] Bearings = BuildBearings();
         private static readonly SpectralBand[] LedBands = BuildBands(LampSpectralBands.LedB3);
         private static readonly SpectralBand[] SodiumBands = BuildBands(LampSpectralBands.HighPressureSodium);
-        // Miasta mają zawsze LED; strefy biorą widmo z własnego pola LampSpectrum.
         private static readonly SpectralBand[] CityBands = LedBands;
 
         private static SpectralBand[] BandsFor(LampSpectrum lamp) =>
@@ -40,7 +39,7 @@ namespace NightSkySimulation.Simulation
             var patches = new List<Patch>();
             foreach (var city in scenario.Cities)
             {
-                // Umowny obszar zabudowany o gęstości 3000 mieszkańców / km².
+                // Estimate the city footprint at 3,000 residents per square kilometer.
                 float radiusKm = Mathf.Sqrt(city.Population / (3000f * Mathf.PI));
                 Vector2 offset = city.PositionKm - observerKm;
                 float r = p.C * GlowModel.CityEmission(city, p) * GlowModel.Kernel(offset.sqrMagnitude, p);
@@ -69,7 +68,7 @@ namespace NightSkySimulation.Simulation
                     zenithY += band.Xyz.y * band.Phase(0f) * VerticalFactor(ZenithMass, opticalDepths[b]);
                 }
 
-                // Jeden mnożnik na widmo. Suma Y w zenicie zachowuje wkład z mapy.
+                // Normalize the spectrum so zenith luminance matches the map contribution.
                 float calibration = patch.ZenithR / zenithY;
                 for (int y = 0; y < Height; y++)
                 {
@@ -170,7 +169,7 @@ namespace NightSkySimulation.Simulation
 
             public SpectralBand(float wavelengthNm, Vector3 xyz)
             {
-                // Równania 2-5 Kocifaja, Bará i Falchiego (2022) z przybliżeniem widmowym.
+                // Kocifaj, Bara and Falchi (2022), equations 2-5, evaluated per spectral band.
                 const float aerosolAsymmetry = 0.6f;
                 float wavelengthRatio = 550f / wavelengthNm;
                 float aerosol = 0.088f * Mathf.Pow(wavelengthRatio, 1.3f);
@@ -181,7 +180,7 @@ namespace NightSkySimulation.Simulation
                 ExtinctionPerKm = aerosol / 2.2f + rayleigh / 8f;
                 phaseBase = 1f + g * g;
                 twiceAsymmetry = 2f * g;
-                // Licznik HG razy (1-g)^2/(1+g). Wspólny czynnik 1/(4π) znosi się w kalibracji.
+                // The common 1/(4*pi) factor cancels during zenith calibration.
                 phaseScale = (1f - g) * (1f - g) * (1f - g);
                 Xyz = xyz;
             }
@@ -201,7 +200,7 @@ namespace NightSkySimulation.Simulation
             return bands;
         }
 
-        // Kasten i Young (1989), skończona masa optyczna przy horyzoncie.
+        // Kasten and Young (1989) air mass stays finite at the horizon.
         private static float AirMass(float elevationDeg) => 1f /
             (Mathf.Sin(elevationDeg * Mathf.Deg2Rad) + 0.50572f * Mathf.Pow(elevationDeg + 6.07995f, -1.6364f));
 

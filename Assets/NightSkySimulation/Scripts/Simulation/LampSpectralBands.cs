@@ -2,11 +2,11 @@ using UnityEngine;
 
 namespace NightSkySimulation.Simulation
 {
-    // Dane pochodne CIE, CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/
+    // Derived from CIE datasets licensed CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/
     // LED-B3: https://doi.org/10.25039/CIE.DS.dhcw57sd
     // HP1: https://doi.org/10.25039/CIE.DS.f6rvvnev
-    // CIE 1931, obserwator 2°: https://doi.org/10.25039/CIE.DS.xvudnb9b
-    // Wagi to całki SPD * (x̄, ȳ, z̄) w pasmach znormalizowane wspólnym Y lampy.
+    // CIE 1931 2-degree observer: https://doi.org/10.25039/CIE.DS.xvudnb9b
+    // Integrate SPD times the XYZ matching functions per band and normalize by total Y.
     internal static class LampSpectralBands
     {
         public static readonly (float WavelengthNm, Vector3 Xyz)[] LedB3 =
