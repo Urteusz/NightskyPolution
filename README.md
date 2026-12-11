@@ -2,12 +2,20 @@
 
 A Unity simulation of artificial skyglow from cities and industrial zones. Edit light sources on a 150 × 150 km heatmap, then choose an observation point to see how the same sources brighten the sky from the ground. Developed as a student project.
 
+**Skyglow map** — The color scale shows zenith brightness above the natural background. The blue cross marks the observation point.
+
+![Unity Game view showing the skyglow heatmap, light sources, and the selected observation point](docs/skyglow-map.png)
+
+**Ground-level sky** — Looking north from the marked point with industrial zones at full emission.
+
+![Unity Game view showing stars and orange skyglow along the horizon from the selected observation point](docs/ground-level-sky.png)
+
 ## Run locally
 
 Requires Unity **6000.3.10f1**. Unity installs Universal Render Pipeline 17.3.0 and Input System 1.18.0 from the project manifest.
 
 ```sh
-git clone --branch 3d https://github.com/Urteusz/NightskyPolution.git
+git clone https://github.com/Urteusz/NightskyPolution.git
 ```
 
 1. In Unity Hub, choose **Add > Add project from disk** and select the cloned folder.
@@ -30,7 +38,7 @@ Presets **A**, **B**, and **C** set every zone to **0%**, **50%**, and **100%** 
 | R | Fit the entire map | |
 | Esc | | Return to the map |
 
-Play Mode starts with one city and three zones. In-app edits apply to a temporary copy. To change the defaults, edit [InitialScenario.asset](Assets/NightSkySimulation/Scenarios/InitialScenario.asset) in the Inspector outside Play Mode.
+Play Mode starts with two cities and three zones. In-app edits apply to a temporary copy. To change the defaults, edit [InitialScenario.asset](Assets/NightSkySimulation/Scenarios/InitialScenario.asset) in the Inspector outside Play Mode.
 
 ## Model
 
@@ -62,4 +70,4 @@ In Unity, open **Window > General > Test Runner**, select **EditMode**, and clic
 
 ## Licensing
 
-The project has no repository-wide license file. Attribution and licensing for the CIE spectral data are recorded alongside the derived coefficients. [LampSpectralBands.cs](Assets/NightSkySimulation/Scripts/Simulation/LampSpectralBands.cs)
+The original project code and documentation are available under the [MIT License](LICENSE). The CIE-derived spectral data is available under CC BY-SA 4.0. Unity template content and packages carry their own terms. [Third-party notices](THIRD_PARTY_NOTICES.md)

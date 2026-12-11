@@ -3,7 +3,7 @@ using UnityEngine;
 namespace NightSkySimulation.Simulation
 {
     // Derived from CIE datasets licensed CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/
-    // LED-B3: https://doi.org/10.25039/CIE.DS.dhcw57sd
+    // LED-B3: https://cie.co.at/datatable/relative-spectral-power-distributions-illuminants-representing-typical-led-lamps
     // HP1: https://doi.org/10.25039/CIE.DS.f6rvvnev
     // CIE 1931 2-degree observer: https://doi.org/10.25039/CIE.DS.xvudnb9b
     // Integrate SPD times the XYZ matching functions per band and normalize by total Y.

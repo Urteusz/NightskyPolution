@@ -12,7 +12,7 @@ Blisko miasta lub strefy wkład rozkładamy na osiem próbek w obrębie źródł
 
 ## Widma i renderowanie
 
-Miasta korzystają z referencyjnego widma białej LED-B3, a dla każdej strefy można przełączyć widmo między lampą sodową HP1 a LED-B3. Wartości `γ` w scenariuszu nadal opisują siłę emisji stref. [Widma LED CIE](https://doi.org/10.25039/CIE.DS.dhcw57sd) · [Widma lamp wyładowczych CIE](https://doi.org/10.25039/CIE.DS.f6rvvnev)
+Miasta korzystają z referencyjnego widma białej LED-B3, a dla każdej strefy można przełączyć widmo między lampą sodową HP1 a LED-B3. Wartości `γ` w scenariuszu nadal opisują siłę emisji stref. [Widma LED CIE](https://cie.co.at/datatable/relative-spectral-power-distributions-illuminants-representing-typical-led-lamps) · [Widma lamp wyładowczych CIE](https://doi.org/10.25039/CIE.DS.f6rvvnev)
 
 Współczynniki w `LampSpectralBands.cs` pochodzą z sumy `SPD(λ) × (x̄(λ), ȳ(λ), z̄(λ)) × Δλ` od 380 do 780 nm co 1 nm. Widmo HP1 interpolujemy liniowo z próbek co 5 nm. Sumujemy próbki w sześciu przedziałach o granicach 380, 440, 470, 510, 550, 590 i 781 nm (bez prawego końca). Długość fali reprezentująca pasmo to średnia ważona przez `SPD(λ) × (x̄ + ȳ + z̄)`. Wagi wszystkich pasm dzielimy przez wspólną sumę Y danego widma. Dla przekrojów w odległościach 1,3, 6,7, 15, 35,3 i 81,3 km maksymalna różnica względem obliczeń co 1 nm wyniosła około 1% dla kierunkowego Y po skalibrowaniu zenitu i 0,0057 w chromatyczności CIE xy. Porównanie sprawdza przybliżenie numeryczne modelu. [Funkcje CIE 1931 XYZ](https://doi.org/10.25039/CIE.DS.xvudnb9b)
 
